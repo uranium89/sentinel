@@ -9,6 +9,7 @@ license.workspace = true
 sentinel-core.workspace = true
 sentinel-scope.workspace = true
 sentinel-store.workspace = true
+sentinel-tools.workspace = true
 axum.workspace = true
 chrono.workspace = true
 clap.workspace = true

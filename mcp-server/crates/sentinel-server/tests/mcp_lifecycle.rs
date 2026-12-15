@@ -83,6 +83,8 @@ async fn tools_list_exposes_core_tools_with_object_schemas() {
         "finding_create",
         "finding_update",
         "finding_list",
+        "http_request",
+        "crawl_site",
     ] {
         assert!(
             names.contains(&expected.to_string()),

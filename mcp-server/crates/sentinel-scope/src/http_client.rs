@@ -64,6 +64,23 @@ impl ScopedRequest {
         self.body = Some(body.into());
         self
     }
+
+    /// Add a header after validating its name and value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SentinelError::InvalidInput`] for an illegal header name or
+    /// value (for example CR/LF injection).
+    pub fn with_header(mut self, name: &str, value: &str) -> Result<Self, SentinelError> {
+        let name = reqwest::header::HeaderName::from_bytes(name.as_bytes()).map_err(|error| {
+            SentinelError::invalid_input(format!("invalid header name {name:?}: {error}"))
+        })?;
+        let value = reqwest::header::HeaderValue::from_str(value).map_err(|error| {
+            SentinelError::invalid_input(format!("invalid value for header {name}: {error}"))
+        })?;
+        self.headers.insert(name, value);
+        Ok(self)
+    }
 }
 
 /// A response returned by [`ScopedHttpClient::execute`].
@@ -115,6 +132,13 @@ impl ScopedHttpClient {
     #[must_use]
     pub fn with_max_body_bytes(mut self, max_body_bytes: usize) -> Self {
         self.max_body_bytes = max_body_bytes;
+        self
+    }
+
+    /// Override the redirect hop limit (0 disables redirect following).
+    #[must_use]
+    pub fn with_max_redirects(mut self, max_redirects: usize) -> Self {
+        self.max_redirects = max_redirects;
         self
     }
 

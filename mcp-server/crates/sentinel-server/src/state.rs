@@ -12,6 +12,8 @@ use tokio::sync::{Mutex, RwLock};
 /// State shared by every MCP tool handler.
 #[derive(Clone)]
 pub struct AppState {
+    /// Active session identifier.
+    pub session_id: String,
     /// Scoped HTTP client, initialized by `scope_define`.
     pub http: Arc<RwLock<Option<Arc<ScopedHttpClient>>>>,
     /// Resumable session store.
@@ -25,6 +27,7 @@ impl AppState {
     #[must_use]
     pub fn new(session: SessionStore) -> Self {
         Self {
+            session_id: session.session_id().to_owned(),
             http: Arc::new(RwLock::new(None)),
             session: Arc::new(Mutex::new(session)),
             auth: Arc::new(Mutex::new(MemoryAuthStore::new())),
