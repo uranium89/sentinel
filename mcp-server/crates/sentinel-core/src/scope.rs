@@ -117,6 +117,10 @@ pub struct ScopePolicy {
     pub request_budget: u64,
     /// Whether state-changing methods were explicitly enabled.
     pub allow_destructive_methods: bool,
+    /// Explicit override that permits loopback targets. Only for isolated
+    /// local benchmark configurations; disabled by default.
+    #[serde(default)]
+    pub allow_loopback_for_local_benchmark: bool,
     /// Recorded authorization.
     pub attestation: AuthorizationAttestation,
 }
