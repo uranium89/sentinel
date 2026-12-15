@@ -42,6 +42,7 @@ fn sample_policy() -> ScopePolicy {
         max_concurrency: 4,
         request_budget: 500,
         allow_destructive_methods: false,
+        allow_loopback_for_local_benchmark: false,
         attestation: AuthorizationAttestation {
             declared_by: "tester".to_owned(),
             basis: AuthorizationBasis::Owner,
