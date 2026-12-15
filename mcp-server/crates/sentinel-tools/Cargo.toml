@@ -13,6 +13,7 @@ scraper = "0.29"
 chrono.workspace = true
 regex.workspace = true
 rustls.workspace = true
+semver.workspace = true
 serde_yaml_ng.workspace = true
 sha2.workspace = true
 tokio-rustls.workspace = true

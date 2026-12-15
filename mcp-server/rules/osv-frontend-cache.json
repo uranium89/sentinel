@@ -1,0 +1,103 @@
+{
+  "ecosystem": "npm",
+  "generated_at": "2026-06-01T00:00:00Z",
+  "source": "curated OSV frontend advisory subset (npm ecosystem)",
+  "advisories": [
+    {
+      "id": "GHSA-gxr4-xjj5-5px2",
+      "aliases": ["CVE-2020-11022"],
+      "package": "jquery",
+      "ecosystem": "npm",
+      "affected_ranges": ["<3.5.0"],
+      "fixed_version": "3.5.0",
+      "severity": "medium",
+      "cwe": "CWE-79",
+      "summary": "XSS in jQuery.htmlPrefilter via untrusted HTML",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2020-11022", "https://api.osv.dev/v1/vulns/GHSA-gxr4-xjj5-5px2"]
+    },
+    {
+      "id": "GHSA-jpcq-cgw6-v4j6",
+      "aliases": ["CVE-2020-11023"],
+      "package": "jquery",
+      "ecosystem": "npm",
+      "affected_ranges": ["<3.5.0"],
+      "fixed_version": "3.5.0",
+      "severity": "medium",
+      "cwe": "CWE-79",
+      "summary": "XSS when passing HTML containing option elements to jQuery",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2020-11023"]
+    },
+    {
+      "id": "GHSA-p6mc-m468-83gw",
+      "aliases": ["CVE-2020-8203"],
+      "package": "lodash",
+      "ecosystem": "npm",
+      "affected_ranges": ["<4.17.19"],
+      "fixed_version": "4.17.19",
+      "severity": "high",
+      "cwe": "CWE-1321",
+      "summary": "Prototype pollution in lodash zipObjectDeep",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2020-8203"]
+    },
+    {
+      "id": "GHSA-35jh-r3h4-6jhm",
+      "aliases": ["CVE-2021-23337"],
+      "package": "lodash",
+      "ecosystem": "npm",
+      "affected_ranges": ["<4.17.21"],
+      "fixed_version": "4.17.21",
+      "severity": "high",
+      "cwe": "CWE-78",
+      "summary": "Command injection in lodash template",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2021-23337"]
+    },
+    {
+      "id": "GHSA-9qr9-h5gf-34mp",
+      "aliases": ["CVE-2019-8331"],
+      "package": "bootstrap",
+      "ecosystem": "npm",
+      "affected_ranges": ["<4.3.1"],
+      "fixed_version": "4.3.1",
+      "severity": "medium",
+      "cwe": "CWE-79",
+      "summary": "XSS in Bootstrap tooltip/popover data-template",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2019-8331"]
+    },
+    {
+      "id": "GHSA-v7vg-ql6q-6q7g",
+      "aliases": ["CVE-2020-7660"],
+      "package": "serialize-javascript",
+      "ecosystem": "npm",
+      "affected_ranges": ["<3.1.0"],
+      "fixed_version": "3.1.0",
+      "severity": "high",
+      "cwe": "CWE-502",
+      "summary": "Unsafe serialization leads to XSS in serialize-javascript",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2020-7660"]
+    },
+    {
+      "id": "GHSA-c2qf-rxjj-qqgw",
+      "aliases": ["CVE-2022-25858"],
+      "package": "terser",
+      "ecosystem": "npm",
+      "affected_ranges": ["<5.14.2"],
+      "fixed_version": "5.14.2",
+      "severity": "high",
+      "cwe": "CWE-1333",
+      "summary": "ReDoS in terser",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2022-25858"]
+    },
+    {
+      "id": "GHSA-8rm2-9c2h-6m6j",
+      "aliases": ["CVE-2021-3807"],
+      "package": "ansi-regex",
+      "ecosystem": "npm",
+      "affected_ranges": ["<5.0.1", ">=6.0.0, <6.0.1"],
+      "fixed_version": "6.0.1",
+      "severity": "high",
+      "cwe": "CWE-1333",
+      "summary": "Inefficient regular expression complexity in ansi-regex",
+      "references": ["https://nvd.nist.gov/vuln/detail/CVE-2021-3807"]
+    }
+  ]
+}

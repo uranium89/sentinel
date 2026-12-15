@@ -9,10 +9,12 @@
 pub mod guard;
 pub mod http_client;
 pub mod ip_guard;
+pub mod osv;
 
 pub use guard::{ScopeGuard, ValidatedTarget, DEFAULT_RATE_LIMIT_RPS};
 pub use http_client::{ScopedHttpClient, ScopedRequest, ScopedResponse};
 pub use ip_guard::is_blocked_ip;
+pub use osv::{OsvClient, OsvPackage, OsvQuery, OsvVuln};
 pub use reqwest::Method;
 
 /// Crate version.
