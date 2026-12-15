@@ -2393,7 +2393,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "sentinel-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "serde",
@@ -2404,7 +2404,7 @@ dependencies = [
 
 [[package]]
 name = "sentinel-scope"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "reqwest",
@@ -2417,7 +2417,7 @@ dependencies = [
 
 [[package]]
 name = "sentinel-server"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "chrono",
@@ -2440,7 +2440,7 @@ dependencies = [
 
 [[package]]
 name = "sentinel-store"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "sentinel-core",
@@ -2454,7 +2454,7 @@ dependencies = [
 
 [[package]]
 name = "sentinel-tools"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "chromiumoxide",
