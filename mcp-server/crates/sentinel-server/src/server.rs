@@ -245,6 +245,8 @@ struct ReportGenerateToolParams {
     format: String,
     /// Only include findings with these statuses.
     include_statuses: Option<Vec<String>>,
+    /// Baseline session id for a delta report (same data directory).
+    baseline_session_id: Option<String>,
     /// Optional output path inside the session directory or workspace.
     output_path: Option<String>,
 }
@@ -836,6 +838,7 @@ impl SentinelServer {
             &ReportParams {
                 format,
                 include_statuses: params.include_statuses,
+                baseline_session_id: params.baseline_session_id,
                 output_path: params.output_path,
             },
         )?;

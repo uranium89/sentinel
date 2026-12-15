@@ -69,6 +69,7 @@ fn markdown_report_groups_severities_and_redacts_evidence() {
         &ReportParams {
             format: ReportFormat::Markdown,
             include_statuses: None,
+            baseline_session_id: None,
             output_path: None,
         },
     )
@@ -97,6 +98,7 @@ fn markdown_escapes_injected_target_content() {
         &ReportParams {
             format: ReportFormat::Markdown,
             include_statuses: None,
+            baseline_session_id: None,
             output_path: None,
         },
     )
@@ -120,6 +122,7 @@ fn json_report_is_versioned_complete_and_redacted() {
         &ReportParams {
             format: ReportFormat::Json,
             include_statuses: None,
+            baseline_session_id: None,
             output_path: None,
         },
     )
@@ -148,6 +151,7 @@ fn include_statuses_filters_findings() {
         &ReportParams {
             format: ReportFormat::Json,
             include_statuses: Some(vec!["verified".to_owned()]),
+            baseline_session_id: None,
             output_path: None,
         },
     )
@@ -164,6 +168,7 @@ fn output_path_is_confined_to_session_or_workspace() {
     let params = |path: &str| ReportParams {
         format: ReportFormat::Markdown,
         include_statuses: None,
+        baseline_session_id: None,
         output_path: Some(path.to_owned()),
     };
     assert!(generate_report(&store, &params("../../escape.md")).is_err());
