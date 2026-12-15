@@ -6,8 +6,12 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::module_name_repetitions)]
 
+pub mod analyze_cookies;
+pub mod analyze_headers;
 pub mod crawl_site;
+pub mod fingerprint_tech;
 pub mod http_request;
+pub mod tls_inspect;
 
 /// Crate version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

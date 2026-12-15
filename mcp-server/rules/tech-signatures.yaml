@@ -1,0 +1,98 @@
+# Technology fingerprint signatures for `fingerprint_tech`.
+# Patterns are Rust `regex` syntax; a named `version` group is reported when
+# present. Keep patterns anchored enough to avoid false positives.
+signatures:
+  - name: nginx
+    category: web-server
+    matches:
+      - source: header
+        header: server
+        pattern: '(?i)^nginx(?:/(?P<version>[0-9]+(?:\.[0-9]+)+))?'
+  - name: Apache HTTP Server
+    category: web-server
+    matches:
+      - source: header
+        header: server
+        pattern: '(?i)apache(?:/(?P<version>[0-9]+(?:\.[0-9]+)+))?'
+  - name: Microsoft IIS
+    category: web-server
+    matches:
+      - source: header
+        header: server
+        pattern: '(?i)microsoft-iis(?:/(?P<version>[0-9]+(?:\.[0-9]+)+))?'
+  - name: Cloudflare
+    category: cdn
+    matches:
+      - source: header
+        header: server
+        pattern: '(?i)cloudflare'
+      - source: cookie_name
+        pattern: '^__cf'
+  - name: PHP
+    category: language
+    matches:
+      - source: header
+        header: x-powered-by
+        pattern: '(?i)php(?:/(?P<version>[0-9]+(?:\.[0-9]+)+))?'
+  - name: Express
+    category: web-framework
+    matches:
+      - source: header
+        header: x-powered-by
+        pattern: '(?i)^express'
+  - name: ASP.NET
+    category: web-framework
+    matches:
+      - source: header
+        header: x-powered-by
+        pattern: '(?i)asp\.net'
+  - name: Next.js
+    category: web-framework
+    matches:
+      - source: header
+        header: x-powered-by
+        pattern: '(?i)next\.js'
+      - source: script_url
+        pattern: '(?i)/_next/static/'
+  - name: WordPress
+    category: cms
+    matches:
+      - source: meta_generator
+        pattern: '(?i)wordpress\s*(?P<version>[0-9]+(?:\.[0-9]+)+)?'
+      - source: script_url
+        pattern: '(?i)/wp-(?:content|includes)/'
+  - name: Drupal
+    category: cms
+    matches:
+      - source: meta_generator
+        pattern: '(?i)drupal\s*(?P<version>[0-9]+(?:\.[0-9]+)+)?'
+  - name: Joomla
+    category: cms
+    matches:
+      - source: meta_generator
+        pattern: '(?i)joomla!?\s*(?P<version>[0-9]+(?:\.[0-9]+)+)?'
+  - name: React
+    category: javascript-framework
+    matches:
+      - source: script_url
+        pattern: '(?i)react(?:[.-](?P<version>[0-9]+(?:\.[0-9]+)+))?'
+  - name: Vue.js
+    category: javascript-framework
+    matches:
+      - source: script_url
+        pattern: '(?i)vue(?:[.-](?P<version>[0-9]+(?:\.[0-9]+)+))?'
+  - name: jQuery
+    category: javascript-library
+    matches:
+      - source: script_url
+        pattern: '(?i)jquery[.-](?P<version>[0-9]+(?:\.[0-9]+)+)'
+  - name: Bootstrap
+    category: css-framework
+    matches:
+      - source: script_url
+        pattern: '(?i)bootstrap(?:[.-](?P<version>[0-9]+(?:\.[0-9]+)+))?'
+  - name: Google Analytics
+    category: analytics
+    matches:
+      - source: script_url
+        pattern: '(?i)google-analytics\.com/(?:analytics|ga)\.js'
