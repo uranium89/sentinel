@@ -13,7 +13,9 @@
     "skills/report-writing",
     "skills/dependency-and-supply-chain",
     "skills/injection-and-xss-review",
-    "skills/api-security-review"
+    "skills/api-security-review",
+    "skills/auth-and-session-review",
+    "skills/access-control-review"
   ],
   "mcpServers": {
     "sentinel": {
