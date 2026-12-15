@@ -7,27 +7,27 @@ rules:
     header: cross-origin-opener-policy
     severity: low
     cwe: CWE-693
-    owasp: A05:2021 - Security Misconfiguration
-    remediation: Set `Cross-Origin-Opener-Policy: same-origin`.
+    owasp: "A05:2021 - Security Misconfiguration"
+    remediation: "Set `Cross-Origin-Opener-Policy: same-origin`."
   - id: HDR-002
     title: Server version disclosure
     header: server
     pattern: '(?i)(nginx|apache|microsoft-iis)/[0-9.]+'
     severity: info
     cwe: CWE-200
-    owasp: A05:2021 - Security Misconfiguration
-    remediation: Suppress version tokens in the `Server` header.
+    owasp: "A05:2021 - Security Misconfiguration"
+    remediation: "Suppress version tokens in the `Server` header."
   - id: BODY-001
     title: Directory listing enabled
     pattern: '(?i)<title>Index of /'
     severity: medium
     cwe: CWE-548
-    owasp: A05:2021 - Security Misconfiguration
-    remediation: Disable auto-indexing.
+    owasp: "A05:2021 - Security Misconfiguration"
+    remediation: "Disable auto-indexing."
   - id: PATH-001
     title: Exposed Apache server-status
     path: server-status
     severity: medium
     cwe: CWE-200
-    owasp: A01:2021 - Broken Access Control
-    remediation: Restrict `server-status` to localhost.
+    owasp: "A01:2021 - Broken Access Control"
+    remediation: "Restrict `server-status` to localhost."
