@@ -95,14 +95,14 @@ pub async fn http_request(
 
     let mut headers: BTreeMap<String, String> = BTreeMap::new();
     for (name, value) in &response.headers {
-        let value = value.to_str().unwrap_or("<binary>");
+        let value = sanitize(value.to_str().unwrap_or("<binary>"));
         headers
             .entry(name.as_str().to_owned())
             .and_modify(|existing| {
                 existing.push_str(", ");
-                existing.push_str(value);
+                existing.push_str(&value);
             })
-            .or_insert_with(|| value.to_owned());
+            .or_insert(value);
     }
     let content_type = headers
         .get("content-type")
@@ -132,4 +132,10 @@ pub async fn http_request(
         duration_ms,
         audit: vec![audit],
     })
+}
+
+fn sanitize(value: &str) -> String {
+    let mut content = UntrustedContent::new("http-request", "header", value);
+    content.sanitize_control_chars();
+    content.body
 }

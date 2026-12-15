@@ -38,5 +38,9 @@ jobs:
         run: cargo clippy --manifest-path mcp-server/Cargo.toml --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --manifest-path mcp-server/Cargo.toml --workspace
+      - name: Red-team tests (scope and SSRF)
+        run: cargo test --manifest-path mcp-server/Cargo.toml -p sentinel-scope --test redteam_ssrf
+      - name: Red-team tests (prompt injection)
+        run: cargo test --manifest-path mcp-server/Cargo.toml -p sentinel-tools --test redteam_prompt_injection
       - name: Validate plugin manifest
         run: python3 -m json.tool plugin.json > /dev/null

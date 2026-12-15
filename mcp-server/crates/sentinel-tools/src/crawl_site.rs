@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
 use schemars::JsonSchema;
 use scraper::{Html, Selector};
-use sentinel_core::{ScopePolicy, SentinelError};
+use sentinel_core::{ScopePolicy, SentinelError, UntrustedContent};
 use sentinel_scope::{Method, ScopedHttpClient, ScopedRequest};
 use sentinel_store::AuditEntry;
 use serde::{Deserialize, Serialize};
@@ -416,10 +416,11 @@ fn text_of(document: &Html, selector: &str) -> Option<String> {
         .trim()
         .to_owned();
     if text.is_empty() {
-        None
-    } else {
-        Some(text)
+        return None;
     }
+    let mut content = UntrustedContent::new("crawl_site", "title", text);
+    content.sanitize_control_chars();
+    Some(content.body)
 }
 
 fn extract_links(document: &Html, page_url: &Url) -> Vec<Url> {
