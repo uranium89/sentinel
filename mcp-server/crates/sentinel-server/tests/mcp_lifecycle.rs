@@ -93,6 +93,7 @@ async fn tools_list_exposes_core_tools_with_object_schemas() {
         "check_exposed_files",
         "analyze_js",
         "scan_dependencies",
+        "run_scanner",
     ] {
         assert!(
             names.contains(&expected.to_string()),

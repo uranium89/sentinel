@@ -16,6 +16,7 @@ pub mod fingerprint_tech;
 pub mod http_request;
 pub mod redact;
 pub mod report_generate;
+pub mod run_scanner;
 pub mod scan_dependencies;
 pub mod tls_inspect;
 
