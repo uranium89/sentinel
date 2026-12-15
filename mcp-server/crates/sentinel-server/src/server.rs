@@ -26,6 +26,7 @@ use sentinel_tools::crawl_site::{crawl_site as crawl_site_impl, CrawlParams};
 use sentinel_tools::fingerprint_tech::fingerprint_url;
 use sentinel_tools::http_request::{http_request as http_request_impl, HttpRequestParams};
 use sentinel_tools::report_generate::{generate_report, ReportFormat, ReportParams};
+use sentinel_tools::scan_dependencies::{scan_dependencies, ScanDependenciesParams};
 use sentinel_tools::tls_inspect::tls_inspect as tls_inspect_impl;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -333,6 +334,20 @@ impl SentinelServer {
             .map_err(|error| mcp_error(&error))
     }
 
+    /// Match detected JS libraries against offline OSV advisories (and
+    /// optionally the live OSV API), returning CVE/GHSA ids, severity, fixed
+    /// versions, and SRI hints.
+    #[tool]
+    async fn scan_dependencies(
+        &self,
+        Parameters(params): Parameters<ScanDependenciesParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_scan_dependencies(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
     /// Probe curated sensitive paths (`.git/HEAD`, `.env`, backups, specs)
     /// with soft-404 calibration and content validation; secrets are never
     /// returned raw.
@@ -614,6 +629,21 @@ impl SentinelServer {
         )?;
         serde_json::to_value(output).map_err(|error| SentinelError::Internal {
             message: format!("failed to serialize report output: {error}"),
+        })
+    }
+
+    async fn run_scan_dependencies(
+        &self,
+        params: ScanDependenciesParams,
+    ) -> Result<Value, SentinelError> {
+        let osv = if params.use_live_osv.unwrap_or(false) {
+            Some(sentinel_scope::OsvClient::new()?)
+        } else {
+            None
+        };
+        let output = scan_dependencies(osv.as_ref(), params).await?;
+        serde_json::to_value(output).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize dependency scan: {error}"),
         })
     }
 
