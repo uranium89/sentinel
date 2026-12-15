@@ -56,6 +56,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "scan_dependencies",
     "run_scanner",
     "browser_session",
+    "probe_reflection",
 ];
 
 /// Default per-host rate limit when the caller does not supply one.
@@ -156,6 +157,25 @@ struct FindingListParams {
     status: Option<String>,
     /// Category substring.
     category: Option<String>,
+}
+
+/// Input for `probe_reflection`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ProbeReflectionToolParams {
+    /// Target URL.
+    url: String,
+    /// HTTP method (defaults by location).
+    method: Option<String>,
+    /// Parameter names to probe.
+    params: Vec<String>,
+    /// `query`, `form`, or `json`.
+    location: String,
+    /// Also inspect encoding with benign punctuation.
+    check_encoding: Option<bool>,
+    /// Extra request headers.
+    headers: Option<BTreeMap<String, String>>,
+    /// Named auth profile from the in-memory auth store.
+    auth_profile: Option<String>,
 }
 
 /// Input for `http_request`.
@@ -426,6 +446,19 @@ impl SentinelServer {
             .map_err(|error| mcp_error(&error))
     }
 
+    /// Send harmless alphanumeric canaries into query/form/JSON parameters and
+    /// classify reflection contexts and encoding (never exploit payloads).
+    #[tool]
+    async fn probe_reflection(
+        &self,
+        Parameters(params): Parameters<ProbeReflectionToolParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_probe_reflection(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
     /// Review response security headers and CORS configuration (fetches the
     /// URL, or analyzes supplied headers).
     #[tool]
@@ -561,6 +594,33 @@ impl SentinelServer {
         })
     }
 
+    async fn auth_headers(
+        &self,
+        profile: Option<&str>,
+    ) -> Result<BTreeMap<String, String>, SentinelError> {
+        let Some(profile) = profile else {
+            return Ok(BTreeMap::new());
+        };
+        let auth = self.state.auth.lock().await;
+        let stored = auth.profile(profile).ok_or_else(|| {
+            SentinelError::invalid_input(format!("unknown auth profile {profile:?}"))
+        })?;
+        let mut headers = BTreeMap::new();
+        for name in stored.header_names() {
+            if let Some(value) = stored.header(name) {
+                headers.insert(name.to_owned(), value.to_owned());
+            }
+        }
+        let cookies: Vec<String> = stored
+            .cookie_names()
+            .filter_map(|name| stored.cookie(name).map(|value| format!("{name}={value}")))
+            .collect();
+        if !cookies.is_empty() {
+            headers.insert("Cookie".to_owned(), cookies.join("; "));
+        }
+        Ok(headers)
+    }
+
     async fn require_client(&self) -> Result<Arc<ScopedHttpClient>, SentinelError> {
         self.state
             .http_client()
@@ -570,30 +630,45 @@ impl SentinelServer {
             })
     }
 
+    async fn run_probe_reflection(
+        &self,
+        params: ProbeReflectionToolParams,
+    ) -> Result<Value, SentinelError> {
+        let client = self.require_client().await?;
+        let mut headers = params.headers.unwrap_or_default();
+        headers.extend(self.auth_headers(params.auth_profile.as_deref()).await?);
+        let request = sentinel_tools::probe_reflection::ProbeReflectionParams {
+            url: params.url,
+            method: params.method,
+            params: params.params,
+            location: params.location,
+            check_encoding: params.check_encoding,
+            headers: Some(headers),
+        };
+        let output = sentinel_tools::probe_reflection::probe_reflection(
+            &client,
+            &self.state.session_id,
+            request,
+        )
+        .await?;
+        {
+            let session = self.state.session.lock().await;
+            for entry in &output.audit {
+                session.append_audit(entry)?;
+            }
+        }
+        serde_json::to_value(output).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize reflection output: {error}"),
+        })
+    }
+
     async fn run_http_request(
         &self,
         params: HttpRequestToolParams,
     ) -> Result<Value, SentinelError> {
         let client = self.require_client().await?;
         let mut headers = params.headers.unwrap_or_default();
-        if let Some(profile) = &params.auth_profile {
-            let auth = self.state.auth.lock().await;
-            let stored = auth.profile(profile).ok_or_else(|| {
-                SentinelError::invalid_input(format!("unknown auth profile {profile:?}"))
-            })?;
-            for name in stored.header_names() {
-                if let Some(value) = stored.header(name) {
-                    headers.insert(name.to_owned(), value.to_owned());
-                }
-            }
-            let cookies: Vec<String> = stored
-                .cookie_names()
-                .filter_map(|name| stored.cookie(name).map(|value| format!("{name}={value}")))
-                .collect();
-            if !cookies.is_empty() {
-                headers.insert("Cookie".to_owned(), cookies.join("; "));
-            }
-        }
+        headers.extend(self.auth_headers(params.auth_profile.as_deref()).await?);
         let method = params.method.clone().unwrap_or_else(|| "GET".to_owned());
         let request_url = params.url.clone();
         let request = HttpRequestParams {
