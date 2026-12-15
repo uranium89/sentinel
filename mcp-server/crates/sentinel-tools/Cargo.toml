@@ -12,6 +12,7 @@ sentinel-store.workspace = true
 chromiumoxide = "0.9"
 futures = "0.3"
 scraper = "0.29"
+base64.workspace = true
 chrono.workspace = true
 regex.workspace = true
 rustls.workspace = true

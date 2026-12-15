@@ -14,6 +14,7 @@ pub mod auth_profile;
 pub mod browser_session;
 pub mod check_exposed_files;
 pub mod crawl_site;
+pub mod export_issues;
 pub mod fingerprint_tech;
 pub mod html_report;
 pub mod http_request;
