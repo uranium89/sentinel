@@ -11,7 +11,9 @@
     "skills/recon-and-scoping",
     "skills/headers-cookies-tls",
     "skills/report-writing",
-    "skills/dependency-and-supply-chain"
+    "skills/dependency-and-supply-chain",
+    "skills/injection-and-xss-review",
+    "skills/api-security-review"
   ],
   "mcpServers": {
     "sentinel": {
