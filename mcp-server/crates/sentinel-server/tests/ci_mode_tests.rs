@@ -91,6 +91,7 @@ fn options(config: PathBuf, fail_on: Severity, format: ReportFormat) -> CiOption
         out: None,
         data_dir: None,
         session_id: None,
+        rules_dir: None,
     }
 }
 

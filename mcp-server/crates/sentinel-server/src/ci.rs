@@ -15,7 +15,9 @@ use sentinel_tools::analyze_headers::{analyze_headers_url, CheckStatus};
 use sentinel_tools::check_exposed_files::{check_exposed_files, CheckExposedFilesParams};
 use sentinel_tools::crawl_site::{crawl_site, CrawlParams};
 use sentinel_tools::fingerprint_tech::fingerprint_url;
+use sentinel_tools::http_request::{http_request, HttpRequestParams};
 use sentinel_tools::report_generate::{generate_report, ReportFormat, ReportParams};
+use sentinel_tools::rule_pack::{evaluate_rules, load_rule_packs, TargetData};
 use sentinel_tools::tls_inspect::tls_inspect;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -100,6 +102,8 @@ pub struct CiOptions {
     pub data_dir: Option<PathBuf>,
     /// Override the session id.
     pub session_id: Option<String>,
+    /// Directory of custom YAML rule packs.
+    pub rules_dir: Option<PathBuf>,
 }
 
 /// Outcome of a CI run.
@@ -196,6 +200,15 @@ pub async fn run_ci(options: CiOptions) -> Result<CiReport, SentinelError> {
         collect_exposed_file_findings(&client, &session_id, &start, &mut session, &mut warnings)
             .await;
     }
+    collect_rule_pack_findings(
+        &client,
+        &session_id,
+        &start,
+        options.rules_dir.clone(),
+        &mut session,
+        &mut warnings,
+    )
+    .await;
 
     // 3. Report.
     let out = options
@@ -374,6 +387,90 @@ async fn collect_tls_findings(
             }
         }
         Err(error) => warnings.push(format!("tls_inspect: {error}")),
+    }
+}
+
+/// Default rule-pack directory, relative to the repository root.
+#[must_use]
+pub fn default_rules_dir() -> Option<PathBuf> {
+    let path = PathBuf::from("mcp-server/rules/packs");
+    path.is_dir().then_some(path)
+}
+
+async fn collect_rule_pack_findings(
+    client: &ScopedHttpClient,
+    session_id: &str,
+    start: &Url,
+    rules_dir: Option<PathBuf>,
+    session: &mut SessionStore,
+    warnings: &mut Vec<String>,
+) {
+    let Some(rules_dir) = rules_dir.or_else(default_rules_dir) else {
+        return;
+    };
+    let packs = match load_rule_packs(&rules_dir) {
+        Ok(packs) => packs,
+        Err(error) => {
+            warnings.push(format!("rule packs: {error}"));
+            return;
+        }
+    };
+    if packs.is_empty() {
+        return;
+    }
+    let page = match http_request(
+        client,
+        session_id,
+        HttpRequestParams {
+            url: start.to_string(),
+            method: None,
+            headers: None,
+            body: None,
+            follow_redirects: None,
+        },
+    )
+    .await
+    {
+        Ok(page) => page,
+        Err(error) => {
+            warnings.push(format!("rule pack target fetch: {error}"));
+            return;
+        }
+    };
+    let target = TargetData {
+        headers: &page.headers,
+        body: &page.body.body,
+        page_url: start,
+    };
+    match evaluate_rules(Some(client), &packs, &target).await {
+        Ok(matches) => {
+            for rule_match in matches {
+                let severity = match parse_severity(&rule_match.severity) {
+                    Ok(severity) => severity,
+                    Err(_) => Severity::Info,
+                };
+                let mut input = NewFinding::new(
+                    rule_match.title.clone(),
+                    rule_match
+                        .owasp
+                        .clone()
+                        .unwrap_or_else(|| "Custom rule pack".to_owned()),
+                    severity,
+                );
+                input.cwe.clone_from(&rule_match.cwe);
+                input.affected = vec![start.clone()];
+                input.description = format!(
+                    "[{}:{}] {}",
+                    rule_match.pack, rule_match.rule_id, rule_match.evidence
+                );
+                input.remediation = rule_match.remediation.clone().unwrap_or_default();
+                input.references.clone_from(&rule_match.references);
+                if let Err(error) = session.create_finding(input) {
+                    warnings.push(format!("rule pack finding: {error}"));
+                }
+            }
+        }
+        Err(error) => warnings.push(format!("rule pack evaluation: {error}")),
     }
 }
 
