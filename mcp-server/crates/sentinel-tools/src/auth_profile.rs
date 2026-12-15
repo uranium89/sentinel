@@ -59,7 +59,7 @@ pub fn auth_profile_set(
     params: AuthProfileSetParams,
 ) -> Result<AuthProfileSummary, SentinelError> {
     validate_name("profile", &params.profile)?;
-    if params.headers.is_empty() && params.cookies.as_ref().map_or(true, BTreeMap::is_empty) {
+    if params.headers.is_empty() && params.cookies.as_ref().is_none_or(BTreeMap::is_empty) {
         return Err(SentinelError::invalid_input(
             "at least one header or cookie is required",
         ));

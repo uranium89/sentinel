@@ -105,6 +105,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .serve
                 .data_dir
                 .clone()
+                .or_else(|| std::env::var_os("SENTINEL_DATA_DIR").map(PathBuf::from))
                 .unwrap_or_else(SessionStore::default_data_dir);
             let session = SessionStore::open(&data_dir, &cli.serve.session)?;
             let state = Arc::new(AppState::new(session));
