@@ -47,6 +47,12 @@ pub enum SentinelError {
         /// Human-readable explanation.
         message: String,
     },
+    /// An external scanner binary is not installed.
+    #[error("scanner unavailable: {scanner}")]
+    ScannerUnavailable {
+        /// Binary name that could not be found.
+        scanner: String,
+    },
     /// An external scanner failed or returned unparsable output.
     #[error("scanner error: {message}")]
     ScannerError {
@@ -73,6 +79,7 @@ impl SentinelError {
             Self::InvalidInput { .. } => "InvalidInput",
             Self::NotFound { .. } => "NotFound",
             Self::NetworkError { .. } => "NetworkError",
+            Self::ScannerUnavailable { .. } => "ScannerUnavailable",
             Self::ScannerError { .. } => "ScannerError",
             Self::Internal { .. } => "Internal",
         }

@@ -26,6 +26,7 @@ use sentinel_tools::crawl_site::{crawl_site as crawl_site_impl, CrawlParams};
 use sentinel_tools::fingerprint_tech::fingerprint_url;
 use sentinel_tools::http_request::{http_request as http_request_impl, HttpRequestParams};
 use sentinel_tools::report_generate::{generate_report, ReportFormat, ReportParams};
+use sentinel_tools::run_scanner::{run_scanner as run_scanner_impl, RunScannerParams};
 use sentinel_tools::scan_dependencies::{scan_dependencies, ScanDependenciesParams};
 use sentinel_tools::tls_inspect::tls_inspect as tls_inspect_impl;
 use serde::Deserialize;
@@ -334,6 +335,19 @@ impl SentinelServer {
             .map_err(|error| mcp_error(&error))
     }
 
+    /// Run a vetted external scanner (Nuclei with safe templates, ZAP
+    /// baseline) against an in-scope target with a hard timeout and no shell.
+    #[tool]
+    async fn run_scanner(
+        &self,
+        Parameters(params): Parameters<RunScannerParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_external_scanner(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
     /// Match detected JS libraries against offline OSV advisories (and
     /// optionally the live OSV API), returning CVE/GHSA ids, severity, fixed
     /// versions, and SRI hints.
@@ -630,6 +644,33 @@ impl SentinelServer {
         serde_json::to_value(output).map_err(|error| SentinelError::Internal {
             message: format!("failed to serialize report output: {error}"),
         })
+    }
+
+    async fn run_external_scanner(&self, params: RunScannerParams) -> Result<Value, SentinelError> {
+        let client = self.require_client().await?;
+        let target = params.target_url.clone();
+        let result = run_scanner_impl(&client, &self.state.session_id, params).await;
+        let session = self.state.session.lock().await;
+        match result {
+            Ok(output) => {
+                for entry in &output.audit {
+                    session.append_audit(entry)?;
+                }
+                serde_json::to_value(output).map_err(|error| SentinelError::Internal {
+                    message: format!("failed to serialize scanner output: {error}"),
+                })
+            }
+            Err(error) => {
+                session.append_audit(&AuditEntry::blocked(
+                    &self.state.session_id,
+                    "run_scanner",
+                    "SCAN",
+                    &target,
+                    error.to_string(),
+                ))?;
+                Err(error)
+            }
+        }
     }
 
     async fn run_scan_dependencies(

@@ -1,0 +1,29 @@
+# Curated external-scanner profiles for `run_scanner`.
+# Only detection-oriented templates are allowed; intrusive classes are
+# excluded both here and by the hardcoded allowlist in the tool.
+profiles:
+  nuclei-passive:
+    scanner: nuclei
+    description: Detection-only Nuclei templates (misconfiguration, exposure, tech, TLS, headers).
+    tags:
+      - misconfig
+      - exposure
+      - tech
+      - ssl
+      - headers
+    exclude_tags:
+      - dos
+      - fuzz
+      - brute-force
+      - intrusive
+      - sqli
+      - rce
+      - exploit
+    extra_args: []
+  zap-baseline:
+    scanner: zap_baseline
+    description: OWASP ZAP passive baseline scan.
+    tags: []
+    exclude_tags: []
+    extra_args:
+      - "-I"
