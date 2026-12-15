@@ -89,6 +89,7 @@ async fn tools_list_exposes_core_tools_with_object_schemas() {
         "analyze_cookies",
         "tls_inspect",
         "fingerprint_tech",
+        "report_generate",
     ] {
         assert!(
             names.contains(&expected.to_string()),

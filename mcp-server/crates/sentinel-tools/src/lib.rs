@@ -11,6 +11,8 @@ pub mod analyze_headers;
 pub mod crawl_site;
 pub mod fingerprint_tech;
 pub mod http_request;
+pub mod redact;
+pub mod report_generate;
 pub mod tls_inspect;
 
 /// Crate version.

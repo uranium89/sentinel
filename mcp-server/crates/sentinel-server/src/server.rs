@@ -23,6 +23,7 @@ use sentinel_tools::analyze_headers::{analyze_header_map, analyze_headers_url};
 use sentinel_tools::crawl_site::{crawl_site as crawl_site_impl, CrawlParams};
 use sentinel_tools::fingerprint_tech::fingerprint_url;
 use sentinel_tools::http_request::{http_request as http_request_impl, HttpRequestParams};
+use sentinel_tools::report_generate::{generate_report, ReportFormat, ReportParams};
 use sentinel_tools::tls_inspect::tls_inspect as tls_inspect_impl;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -181,6 +182,17 @@ struct TlsInspectToolParams {
 struct FingerprintToolParams {
     /// Target URL.
     url: String,
+}
+
+/// Input for `report_generate`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ReportGenerateToolParams {
+    /// `markdown` or `json`.
+    format: String,
+    /// Only include findings with these statuses.
+    include_statuses: Option<Vec<String>>,
+    /// Optional output path inside the session directory or workspace.
+    output_path: Option<String>,
 }
 
 /// Sentinel MCP server.
@@ -369,6 +381,19 @@ impl SentinelServer {
             .map_err(|error| mcp_error(&error))
     }
 
+    /// Render a Markdown or JSON report from the session findings with
+    /// mandatory secret/PII redaction.
+    #[tool]
+    async fn report_generate(
+        &self,
+        Parameters(params): Parameters<ReportGenerateToolParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_report_generate(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
     async fn define_scope(&self, params: ScopeDefineParams) -> Result<Value, SentinelError> {
         let allowed_hosts = params
             .allowed_hosts
@@ -534,6 +559,33 @@ impl SentinelServer {
                 Err(error)
             }
         }
+    }
+
+    async fn run_report_generate(
+        &self,
+        params: ReportGenerateToolParams,
+    ) -> Result<Value, SentinelError> {
+        let format = match params.format.to_ascii_lowercase().as_str() {
+            "markdown" | "md" => ReportFormat::Markdown,
+            "json" => ReportFormat::Json,
+            other => {
+                return Err(SentinelError::invalid_input(format!(
+                    "unknown report format {other:?}; use markdown or json"
+                )));
+            }
+        };
+        let session = self.state.session.lock().await;
+        let output = generate_report(
+            &session,
+            &ReportParams {
+                format,
+                include_statuses: params.include_statuses,
+                output_path: params.output_path,
+            },
+        )?;
+        serde_json::to_value(output).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize report output: {error}"),
+        })
     }
 
     async fn run_analyze_headers(
