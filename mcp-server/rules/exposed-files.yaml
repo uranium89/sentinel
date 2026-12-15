@@ -1,0 +1,49 @@
+# Curated low-risk sensitive paths probed by `check_exposed_files`.
+# `validate` must match the response body: a plain 200 is not enough (SPA
+# catch-all servers would otherwise produce false positives).
+rules:
+  - path: .git/HEAD
+    description: Exposed git repository metadata
+    severity: high
+    validate:
+      contains: "ref: refs/"
+  - path: .env
+    description: Exposed environment file
+    severity: critical
+    validate:
+      regex: '(?m)^[A-Za-z_][A-Za-z0-9_]*='
+  - path: .DS_Store
+    description: macOS directory metadata
+    severity: low
+    validate:
+      magic: "Bud1"
+  - path: backup.zip
+    description: Exposed backup archive
+    severity: high
+    validate:
+      magic: "PK\u0003\u0004"
+  - path: swagger.json
+    description: Exposed Swagger specification
+    severity: medium
+    validate:
+      regex: '"swagger"\s*:'
+  - path: openapi.json
+    description: Exposed OpenAPI specification
+    severity: medium
+    validate:
+      regex: '"openapi"\s*:'
+  - path: .well-known/security.txt
+    description: Security contact policy
+    severity: info
+    validate:
+      contains: "Contact:"
+  - path: phpinfo.php
+    description: Exposed PHP configuration
+    severity: medium
+    validate:
+      contains: "PHP Version"
+  - path: server-status
+    description: Exposed Apache server status
+    severity: medium
+    validate:
+      contains: "Apache Server Status"
