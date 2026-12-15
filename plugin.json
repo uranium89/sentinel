@@ -1,6 +1,6 @@
 {
   "name": "sentinel",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Security skills and MCP tools for AI agents: scoped, passive-first web security assessment.",
   "license": "MIT",
   "author": "Sentinel contributors",
