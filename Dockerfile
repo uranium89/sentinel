@@ -3,7 +3,7 @@
 #
 # Base images are pinned by tag; pin to a digest
 # (`debian:bookworm-slim@sha256:...`) for reproducible releases.
-FROM rust:1.88-slim-bookworm AS builder
+FROM rust:1.89-slim-bookworm AS builder
 WORKDIR /build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
