@@ -3,6 +3,7 @@
 //! Network tools fail closed until `scope_define` has installed a
 //! [`sentinel_scope::ScopedHttpClient`] (INV-1).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use chrono::Utc;
@@ -16,7 +17,9 @@ use sentinel_core::{
     ScopePolicy, SentinelError, Severity,
 };
 use sentinel_scope::{Method, ScopeGuard, ScopedHttpClient};
-use sentinel_store::{FindingFilter, FindingUpdate, NewFinding};
+use sentinel_store::{AuditEntry, FindingFilter, FindingUpdate, NewFinding};
+use sentinel_tools::crawl_site::{crawl_site as crawl_site_impl, CrawlParams};
+use sentinel_tools::http_request::{http_request as http_request_impl, HttpRequestParams};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use url::Url;
@@ -121,6 +124,23 @@ struct FindingListParams {
     status: Option<String>,
     /// Category substring.
     category: Option<String>,
+}
+
+/// Input for `http_request`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct HttpRequestToolParams {
+    /// Target URL.
+    url: String,
+    /// HTTP method (default `GET`).
+    method: Option<String>,
+    /// Extra request headers.
+    headers: Option<BTreeMap<String, String>>,
+    /// Named auth profile from the in-memory auth store.
+    auth_profile: Option<String>,
+    /// Request body.
+    body: Option<String>,
+    /// Follow validated redirects (default true).
+    follow_redirects: Option<bool>,
 }
 
 /// Sentinel MCP server.
@@ -232,6 +252,33 @@ impl SentinelServer {
             .map_err(|error| mcp_error(&error))
     }
 
+    /// Perform one scoped HTTP request and return status, headers, redirect
+    /// chain, and a sanitized untrusted body.
+    #[tool]
+    async fn http_request(
+        &self,
+        Parameters(params): Parameters<HttpRequestToolParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_http_request(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
+    /// Crawl a site within scope: bounded depth/pages, robots.txt aware,
+    /// collects links, forms, and sitemap entries without ever requesting
+    /// out-of-scope hosts.
+    #[tool]
+    async fn crawl_site(
+        &self,
+        Parameters(params): Parameters<CrawlParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_crawl(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
     async fn define_scope(&self, params: ScopeDefineParams) -> Result<Value, SentinelError> {
         let allowed_hosts = params
             .allowed_hosts
@@ -302,6 +349,101 @@ impl SentinelServer {
         serde_json::to_value(finding).map_err(|error| SentinelError::Internal {
             message: format!("failed to serialize finding: {error}"),
         })
+    }
+
+    async fn require_client(&self) -> Result<Arc<ScopedHttpClient>, SentinelError> {
+        self.state
+            .http_client()
+            .await
+            .ok_or_else(|| SentinelError::ScopeViolation {
+                message: "scope_define must be called before network tools".to_owned(),
+            })
+    }
+
+    async fn run_http_request(
+        &self,
+        params: HttpRequestToolParams,
+    ) -> Result<Value, SentinelError> {
+        let client = self.require_client().await?;
+        let mut headers = params.headers.unwrap_or_default();
+        if let Some(profile) = &params.auth_profile {
+            let auth = self.state.auth.lock().await;
+            let stored = auth.profile(profile).ok_or_else(|| {
+                SentinelError::invalid_input(format!("unknown auth profile {profile:?}"))
+            })?;
+            for name in stored.header_names() {
+                if let Some(value) = stored.header(name) {
+                    headers.insert(name.to_owned(), value.to_owned());
+                }
+            }
+            let cookies: Vec<String> = stored
+                .cookie_names()
+                .filter_map(|name| stored.cookie(name).map(|value| format!("{name}={value}")))
+                .collect();
+            if !cookies.is_empty() {
+                headers.insert("Cookie".to_owned(), cookies.join("; "));
+            }
+        }
+        let method = params.method.clone().unwrap_or_else(|| "GET".to_owned());
+        let request_url = params.url.clone();
+        let request = HttpRequestParams {
+            url: params.url,
+            method: params.method,
+            headers: Some(headers),
+            body: params.body,
+            follow_redirects: params.follow_redirects,
+        };
+        let result = http_request_impl(&client, &self.state.session_id, request).await;
+        let session = self.state.session.lock().await;
+        match result {
+            Ok(output) => {
+                for entry in &output.audit {
+                    session.append_audit(entry)?;
+                }
+                serde_json::to_value(output).map_err(|error| SentinelError::Internal {
+                    message: format!("failed to serialize http_request output: {error}"),
+                })
+            }
+            Err(error) => {
+                let entry = AuditEntry::blocked(
+                    &self.state.session_id,
+                    "http_request",
+                    &method,
+                    &request_url,
+                    error.to_string(),
+                );
+                session.append_audit(&entry)?;
+                Err(error)
+            }
+        }
+    }
+
+    async fn run_crawl(&self, params: CrawlParams) -> Result<Value, SentinelError> {
+        let client = self.require_client().await?;
+        let start_url = params.start_url.clone();
+        let result = crawl_site_impl(&client, &self.state.session_id, params).await;
+        let session = self.state.session.lock().await;
+        match result {
+            Ok(output) => {
+                for entry in &output.audit {
+                    session.append_audit(entry)?;
+                }
+                serde_json::to_value(output).map_err(|error| SentinelError::Internal {
+                    message: format!("failed to serialize crawl_site output: {error}"),
+                })
+            }
+            Err(error) => {
+                let entry = AuditEntry::blocked(
+                    &self.state.session_id,
+                    "crawl_site",
+                    "GET",
+                    &start_url,
+                    error.to_string(),
+                );
+                session.append_audit(&entry)?;
+                Err(error)
+            }
+        }
     }
 
     async fn update_finding(&self, params: FindingUpdateParams) -> Result<Value, SentinelError> {
