@@ -27,6 +27,10 @@ pub enum ReportFormat {
     Markdown,
     /// Machine-readable versioned JSON.
     Json,
+    /// Standalone HTML.
+    Html,
+    /// SARIF 2.1.0 for code scanning.
+    Sarif,
 }
 
 /// Input for the `report_generate` tool.
@@ -88,15 +92,7 @@ pub fn generate_report(
         None => None,
     };
 
-    let content = match params.format {
-        ReportFormat::Markdown => render_markdown(session, &findings, delta.as_ref()),
-        ReportFormat::Json => {
-            serde_json::to_string_pretty(&render_json(session, &findings, delta.as_ref())?)
-                .map_err(|error| SentinelError::Internal {
-                    message: format!("failed to serialize JSON report: {error}"),
-                })?
-        }
-    };
+    let content = render(params.format, session, &findings, delta.as_ref())?;
 
     let path = match &params.output_path {
         Some(requested) => {
@@ -119,6 +115,26 @@ pub fn generate_report(
         content,
         path,
     })
+}
+
+fn render(
+    format: ReportFormat,
+    session: &SessionStore,
+    findings: &[&Finding],
+    delta: Option<&FindingDelta>,
+) -> Result<String, SentinelError> {
+    match format {
+        ReportFormat::Markdown => Ok(render_markdown(session, findings, delta)),
+        ReportFormat::Json => serde_json::to_string_pretty(&render_json(session, findings, delta)?)
+            .map_err(|error| SentinelError::Internal {
+                message: format!("failed to serialize JSON report: {error}"),
+            }),
+        ReportFormat::Html => Ok(crate::html_report::render_html(session, findings)),
+        ReportFormat::Sarif => {
+            crate::sarif::render_sarif_string(findings, env!("CARGO_PKG_VERSION"))
+                .map_err(|message| SentinelError::Internal { message })
+        }
+    }
 }
 
 fn parse_statuses(values: Option<&[String]>) -> Result<Option<Vec<FindingStatus>>, SentinelError> {

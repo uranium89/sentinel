@@ -826,6 +826,8 @@ impl SentinelServer {
         let format = match params.format.to_ascii_lowercase().as_str() {
             "markdown" | "md" => ReportFormat::Markdown,
             "json" => ReportFormat::Json,
+            "html" => ReportFormat::Html,
+            "sarif" => ReportFormat::Sarif,
             other => {
                 return Err(SentinelError::invalid_input(format!(
                     "unknown report format {other:?}; use markdown or json"
