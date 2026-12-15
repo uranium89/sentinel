@@ -4,6 +4,17 @@
 //! the shared vocabulary (targets, severities, findings, untrusted-content
 //! envelopes) used by every other crate.
 #![forbid(unsafe_code)]
+#![allow(clippy::module_name_repetitions)]
+
+pub mod error;
+pub mod finding;
+pub mod scope;
+pub mod untrusted;
+
+pub use error::SentinelError;
+pub use finding::{Confidence, Evidence, Finding, FindingStatus, Severity};
+pub use scope::{AuthorizationAttestation, AuthorizationBasis, HostPattern, ScopePolicy};
+pub use untrusted::UntrustedContent;
 
 /// Crate version, reported in MCP `serverInfo` responses.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
