@@ -21,6 +21,7 @@ pub mod ingest_api_schema;
 pub mod probe_reflection;
 pub mod redact;
 pub mod report_generate;
+pub mod rule_pack;
 pub mod run_scanner;
 pub mod sarif;
 pub mod scan_dependencies;

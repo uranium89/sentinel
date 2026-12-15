@@ -85,6 +85,9 @@ struct CiArgs {
     /// Override the session id.
     #[arg(long)]
     session: Option<String>,
+    /// Directory of custom YAML rule packs.
+    #[arg(long)]
+    rules_dir: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -124,6 +127,7 @@ async fn run_ci_command(args: CiArgs) -> Result<(), Box<dyn std::error::Error>> 
         out: args.out,
         data_dir: args.data_dir,
         session_id: args.session,
+        rules_dir: args.rules_dir,
     };
     match run_ci(options).await {
         Ok(report) => {
