@@ -1,0 +1,39 @@
+{
+  "target": "juice-shop",
+  "start_url": "http://127.0.0.1:3000/",
+  "expected_paths": ["/", "/rest/products/search?q=apple", "/api/Products", "/assets/"],
+  "findings": [
+    {
+      "id": "JS-HDR-CSP",
+      "title_contains": "content-security-policy",
+      "path": "/",
+      "cwe": "CWE-693",
+      "severity": "medium",
+      "note": "No CSP on the SPA shell."
+    },
+    {
+      "id": "JS-HDR-XFO",
+      "title_contains": "x-frame-options",
+      "path": "/",
+      "cwe": "CWE-1021",
+      "severity": "low",
+      "note": "Framing protection absent."
+    },
+    {
+      "id": "JS-HDR-NOSNIFF",
+      "title_contains": "x-content-type-options",
+      "path": "/",
+      "cwe": "CWE-79",
+      "severity": "low",
+      "note": "MIME sniffing allowed."
+    },
+    {
+      "id": "JS-HDR-HSTS",
+      "title_contains": "strict-transport-security",
+      "path": "/",
+      "cwe": "CWE-319",
+      "severity": "low",
+      "note": "Served over HTTP in the local benchmark."
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+# Isolated local benchmark targets. Never expose these ports publicly.
+# `allow_loopback_for_local_benchmark` is only enabled for this isolated
+# configuration.
+services:
+  juice-shop:
+    image: bkimminich/juice-shop:v17.1.1
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: "no"
+
+  dvwa:
+    image: vulnerables/web-dvwa:latest
+    ports:
+      - "127.0.0.1:8080:80"
+    restart: "no"

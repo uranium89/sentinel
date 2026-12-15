@@ -1,0 +1,31 @@
+{
+  "target": "dvwa",
+  "start_url": "http://127.0.0.1:8080/",
+  "expected_paths": ["/", "/login.php", "/index.php", "/vulnerabilities/xss_r/"],
+  "findings": [
+    {
+      "id": "DVWA-HDR-CSP",
+      "title_contains": "content-security-policy",
+      "path": "/",
+      "cwe": "CWE-693",
+      "severity": "medium",
+      "note": "DVWA does not ship a CSP by default."
+    },
+    {
+      "id": "DVWA-COOKIE-PHPSESSID",
+      "title_contains": "Insecure cookie attributes: PHPSESSID",
+      "path": "/",
+      "cwe": "CWE-614",
+      "severity": "low",
+      "note": "Session cookie lacks hardening attributes on the low-security setting."
+    },
+    {
+      "id": "DVWA-HDR-XFO",
+      "title_contains": "x-frame-options",
+      "path": "/",
+      "cwe": "CWE-1021",
+      "severity": "low",
+      "note": "Clickjacking protection absent."
+    }
+  ]
+}
