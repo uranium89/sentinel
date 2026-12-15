@@ -21,6 +21,7 @@ use sentinel_store::{AuditEntry, FindingFilter, FindingUpdate, NewFinding};
 use sentinel_tools::analyze_cookies::{analyze_cookies_url, analyze_set_cookies};
 use sentinel_tools::analyze_headers::{analyze_header_map, analyze_headers_url};
 use sentinel_tools::analyze_js::{analyze_js_content, analyze_js_url, AnalyzeJsParams};
+use sentinel_tools::browser_session::{artifacts_dir, BrowserSession, BrowserSessionParams};
 use sentinel_tools::check_exposed_files::{check_exposed_files, CheckExposedFilesParams};
 use sentinel_tools::crawl_site::{crawl_site as crawl_site_impl, CrawlParams};
 use sentinel_tools::fingerprint_tech::fingerprint_url;
@@ -335,6 +336,20 @@ impl SentinelServer {
             .map_err(|error| mcp_error(&error))
     }
 
+    /// Drive a headless Chromium session with scope-guarded request
+    /// interception: navigate, extract rendered DOM, screenshot, list
+    /// intercepted requests, or close.
+    #[tool]
+    async fn browser_session(
+        &self,
+        Parameters(params): Parameters<BrowserSessionParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_browser_session(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
     /// Run a vetted external scanner (Nuclei with safe templates, ZAP
     /// baseline) against an in-scope target with a hard timeout and no shell.
     #[tool]
@@ -643,6 +658,64 @@ impl SentinelServer {
         )?;
         serde_json::to_value(output).map_err(|error| SentinelError::Internal {
             message: format!("failed to serialize report output: {error}"),
+        })
+    }
+
+    async fn run_browser_session(
+        &self,
+        params: BrowserSessionParams,
+    ) -> Result<Value, SentinelError> {
+        let action = params.action.to_ascii_lowercase();
+        if action == "close" {
+            let mut slot = self.state.browser.lock().await;
+            let closed = if let Some(session) = slot.take() {
+                session.close().await?;
+                true
+            } else {
+                false
+            };
+            return Ok(json!({"action": "close", "closed": closed}));
+        }
+        let client = self.require_client().await?;
+        let guard = client.guard().clone();
+        let artifacts = {
+            let session = self.state.session.lock().await;
+            artifacts_dir(session.root())
+        };
+        let mut slot = self.state.browser.lock().await;
+        if slot.is_none() {
+            *slot = Some(BrowserSession::launch(guard, &self.state.session_id, artifacts).await?);
+        }
+        let session = slot.as_mut().ok_or_else(|| SentinelError::Internal {
+            message: "browser session missing after launch".to_owned(),
+        })?;
+        let output = match action.as_str() {
+            "navigate" => {
+                let url = params
+                    .url
+                    .as_deref()
+                    .ok_or_else(|| SentinelError::invalid_input("navigate requires `url`"))?;
+                session.navigate(url).await?
+            }
+            "extract_dom" => session.extract_dom(params.selector.as_deref()).await?,
+            "screenshot" => session.screenshot().await?,
+            "list_requests" => session.list_requests().await,
+            other => {
+                return Err(SentinelError::invalid_input(format!(
+                    "unknown browser action {other:?}"
+                )));
+            }
+        };
+        let audit = session.take_audit().await;
+        drop(slot);
+        {
+            let store = self.state.session.lock().await;
+            for entry in &audit {
+                store.append_audit(entry)?;
+            }
+        }
+        serde_json::to_value(output).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize browser output: {error}"),
         })
     }
 

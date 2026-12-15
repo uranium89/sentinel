@@ -47,6 +47,12 @@ pub enum SentinelError {
         /// Human-readable explanation.
         message: String,
     },
+    /// A headless browser binary is not available.
+    #[error("browser unavailable: {message}")]
+    BrowserUnavailable {
+        /// Human-readable explanation.
+        message: String,
+    },
     /// An external scanner binary is not installed.
     #[error("scanner unavailable: {scanner}")]
     ScannerUnavailable {
@@ -79,6 +85,7 @@ impl SentinelError {
             Self::InvalidInput { .. } => "InvalidInput",
             Self::NotFound { .. } => "NotFound",
             Self::NetworkError { .. } => "NetworkError",
+            Self::BrowserUnavailable { .. } => "BrowserUnavailable",
             Self::ScannerUnavailable { .. } => "ScannerUnavailable",
             Self::ScannerError { .. } => "ScannerError",
             Self::Internal { .. } => "Internal",

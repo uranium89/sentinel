@@ -10,6 +10,7 @@ pub mod advisories;
 pub mod analyze_cookies;
 pub mod analyze_headers;
 pub mod analyze_js;
+pub mod browser_session;
 pub mod check_exposed_files;
 pub mod crawl_site;
 pub mod fingerprint_tech;
