@@ -118,6 +118,12 @@ impl ScopedHttpClient {
         self
     }
 
+    /// The scope guard enforcing every request made by this client.
+    #[must_use]
+    pub fn guard(&self) -> &Arc<ScopeGuard> {
+        &self.guard
+    }
+
     /// Execute a request, validating every hop.
     ///
     /// # Errors

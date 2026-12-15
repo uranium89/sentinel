@@ -1,0 +1,38 @@
+//! Shared server state.
+//!
+//! The scoped HTTP client is `None` until `scope_define` succeeds; every
+//! network tool fails closed in that case (INV-1).
+
+use std::sync::Arc;
+
+use sentinel_scope::ScopedHttpClient;
+use sentinel_store::{MemoryAuthStore, SessionStore};
+use tokio::sync::{Mutex, RwLock};
+
+/// State shared by every MCP tool handler.
+#[derive(Clone)]
+pub struct AppState {
+    /// Scoped HTTP client, initialized by `scope_define`.
+    pub http: Arc<RwLock<Option<Arc<ScopedHttpClient>>>>,
+    /// Resumable session store.
+    pub session: Arc<Mutex<SessionStore>>,
+    /// Ephemeral, memory-only credentials.
+    pub auth: Arc<Mutex<MemoryAuthStore>>,
+}
+
+impl AppState {
+    /// Build state around an opened session store.
+    #[must_use]
+    pub fn new(session: SessionStore) -> Self {
+        Self {
+            http: Arc::new(RwLock::new(None)),
+            session: Arc::new(Mutex::new(session)),
+            auth: Arc::new(Mutex::new(MemoryAuthStore::new())),
+        }
+    }
+
+    /// The active scoped client, if `scope_define` has run.
+    pub async fn http_client(&self) -> Option<Arc<ScopedHttpClient>> {
+        self.http.read().await.clone()
+    }
+}

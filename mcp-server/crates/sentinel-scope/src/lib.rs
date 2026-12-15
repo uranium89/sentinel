@@ -13,6 +13,7 @@ pub mod ip_guard;
 pub use guard::{ScopeGuard, ValidatedTarget, DEFAULT_RATE_LIMIT_RPS};
 pub use http_client::{ScopedHttpClient, ScopedRequest, ScopedResponse};
 pub use ip_guard::is_blocked_ip;
+pub use reqwest::Method;
 
 /// Crate version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
