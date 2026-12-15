@@ -27,6 +27,7 @@ use sentinel_tools::auth_profile::{
 use sentinel_tools::browser_session::{artifacts_dir, BrowserSession, BrowserSessionParams};
 use sentinel_tools::check_exposed_files::{check_exposed_files, CheckExposedFilesParams};
 use sentinel_tools::crawl_site::{crawl_site as crawl_site_impl, CrawlParams};
+use sentinel_tools::export_issues::{export_issues, ExportIssuesParams, TrackerCredentials};
 use sentinel_tools::fingerprint_tech::fingerprint_url;
 use sentinel_tools::http_request::{http_request as http_request_impl, HttpRequestParams};
 use sentinel_tools::ingest_api_schema::{ingest_api_schema, IngestApiSchemaParams};
@@ -64,6 +65,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "auth_profile_set",
     "auth_profile_clear",
     "ingest_api_schema",
+    "export_issues",
 ];
 
 /// Default per-host rate limit when the caller does not supply one.
@@ -183,6 +185,21 @@ struct ProbeReflectionToolParams {
     headers: Option<BTreeMap<String, String>>,
     /// Named auth profile from the in-memory auth store.
     auth_profile: Option<String>,
+}
+
+/// Input for `export_issues`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ExportIssuesToolParams {
+    /// `github` or `jira`.
+    provider: String,
+    /// `owner/repo` (GitHub) or project key (Jira).
+    target: String,
+    /// Specific finding ids (default: verified findings).
+    finding_ids: Option<Vec<String>>,
+    /// Minimum severity filter.
+    min_severity: Option<String>,
+    /// Preview only; defaults to true.
+    dry_run: Option<bool>,
 }
 
 /// Input for `http_request`.
@@ -455,6 +472,19 @@ impl SentinelServer {
             .map_err(|error| mcp_error(&error))
     }
 
+    /// Export findings to GitHub Issues or Jira (dry-run by default,
+    /// fingerprint-deduplicated, redacted payloads).
+    #[tool]
+    async fn export_issues(
+        &self,
+        Parameters(params): Parameters<ExportIssuesToolParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_export_issues(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
     /// Store a named auth profile in session memory. Returns header/cookie
     /// names only, never values.
     #[tool]
@@ -675,6 +705,43 @@ impl SentinelServer {
             .ok_or_else(|| SentinelError::ScopeViolation {
                 message: "scope_define must be called before network tools".to_owned(),
             })
+    }
+
+    async fn run_export_issues(
+        &self,
+        params: ExportIssuesToolParams,
+    ) -> Result<Value, SentinelError> {
+        let dry_run = params.dry_run.unwrap_or(true);
+        let findings = {
+            let session = self.state.session.lock().await;
+            session.findings().to_vec()
+        };
+        let credentials = if dry_run {
+            None
+        } else {
+            Some(credentials_from_env(&params.provider)?)
+        };
+        let client = if dry_run {
+            None
+        } else {
+            Some(sentinel_scope::ExportClient::new()?)
+        };
+        let report = export_issues(
+            client.as_ref(),
+            &findings,
+            ExportIssuesParams {
+                provider: params.provider,
+                target: params.target,
+                finding_ids: params.finding_ids,
+                min_severity: params.min_severity,
+                dry_run: params.dry_run,
+            },
+            credentials,
+        )
+        .await?;
+        serde_json::to_value(report).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize export report: {error}"),
+        })
     }
 
     async fn run_auth_profile_set(
@@ -1114,6 +1181,51 @@ impl ServerHandler for SentinelServer {
                 "Sentinel provides scoped web security assessment tools. Call scope_define \
                  with an authorization attestation before any network tool.",
             )
+    }
+}
+
+/// Build tracker credentials from environment variables.
+///
+/// GitHub: `GITHUB_TOKEN` or `GH_TOKEN` (optional `GITHUB_API_URL`).
+/// Jira: `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`.
+fn credentials_from_env(provider: &str) -> Result<TrackerCredentials, SentinelError> {
+    match provider.to_ascii_lowercase().as_str() {
+        "github" => {
+            let token = std::env::var("GITHUB_TOKEN")
+                .or_else(|_| std::env::var("GH_TOKEN"))
+                .map_err(|_| {
+                    SentinelError::invalid_input("GitHub export requires GITHUB_TOKEN or GH_TOKEN")
+                })?;
+            let api_base = std::env::var("GITHUB_API_URL")
+                .ok()
+                .map(|raw| Url::parse(&raw))
+                .transpose()
+                .map_err(|error| {
+                    SentinelError::invalid_input(format!("invalid GITHUB_API_URL: {error}"))
+                })?;
+            Ok(TrackerCredentials::GitHub { token, api_base })
+        }
+        "jira" => {
+            let base_url = std::env::var("JIRA_BASE_URL")
+                .map_err(|_| SentinelError::invalid_input("Jira export requires JIRA_BASE_URL"))
+                .and_then(|raw| {
+                    Url::parse(&raw).map_err(|error| {
+                        SentinelError::invalid_input(format!("invalid JIRA_BASE_URL: {error}"))
+                    })
+                })?;
+            let email = std::env::var("JIRA_EMAIL")
+                .map_err(|_| SentinelError::invalid_input("Jira export requires JIRA_EMAIL"))?;
+            let token = std::env::var("JIRA_API_TOKEN")
+                .map_err(|_| SentinelError::invalid_input("Jira export requires JIRA_API_TOKEN"))?;
+            Ok(TrackerCredentials::Jira {
+                base_url,
+                email,
+                token,
+            })
+        }
+        other => Err(SentinelError::invalid_input(format!(
+            "unknown provider {other:?}"
+        ))),
     }
 }
 

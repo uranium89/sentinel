@@ -6,11 +6,13 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::module_name_repetitions)]
 
+pub mod export_client;
 pub mod guard;
 pub mod http_client;
 pub mod ip_guard;
 pub mod osv;
 
+pub use export_client::{ExportClient, ExportRequest, ExportResponse};
 pub use guard::{validate_resolved_addrs, ScopeGuard, ValidatedTarget, DEFAULT_RATE_LIMIT_RPS};
 pub use http_client::{ScopedHttpClient, ScopedRequest, ScopedResponse};
 pub use ip_guard::is_blocked_ip;
