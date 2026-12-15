@@ -6,11 +6,13 @@
 
 pub mod audit;
 pub mod auth;
+pub mod diff;
 pub mod findings;
 pub mod session;
 
 pub use audit::AuditEntry;
 pub use auth::{AuthProfile, MemoryAuthStore};
+pub use diff::{diff_findings, DeltaFinding, FindingDelta};
 pub use findings::{fingerprint, FindingFilter, FindingUpdate, NewFinding};
 pub use session::SessionStore;
 

@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use chrono::Utc;
 use schemars::JsonSchema;
 use sentinel_core::{Evidence, Finding, FindingStatus, SentinelError, UntrustedContent};
-use sentinel_store::SessionStore;
+use sentinel_store::{diff_findings, FindingDelta, SessionStore};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -36,6 +36,8 @@ pub struct ReportParams {
     pub format: ReportFormat,
     /// Only include findings with these statuses (default: all).
     pub include_statuses: Option<Vec<String>>,
+    /// Compare against this baseline session (same data directory).
+    pub baseline_session_id: Option<String>,
     /// Optional file path (inside the session directory or workspace).
     pub output_path: Option<String>,
 }
@@ -72,12 +74,28 @@ pub fn generate_report(
         })
         .collect();
 
+    let delta = match &params.baseline_session_id {
+        Some(baseline_id) => {
+            let data_dir = session
+                .root()
+                .parent()
+                .ok_or_else(|| SentinelError::Internal {
+                    message: "session directory has no parent data directory".to_owned(),
+                })?;
+            let baseline = SessionStore::load_existing(data_dir, baseline_id)?;
+            Some(diff_findings(baseline.findings(), session.findings()))
+        }
+        None => None,
+    };
+
     let content = match params.format {
-        ReportFormat::Markdown => render_markdown(session, &findings),
-        ReportFormat::Json => serde_json::to_string_pretty(&render_json(session, &findings)?)
-            .map_err(|error| SentinelError::Internal {
-                message: format!("failed to serialize JSON report: {error}"),
-            })?,
+        ReportFormat::Markdown => render_markdown(session, &findings, delta.as_ref()),
+        ReportFormat::Json => {
+            serde_json::to_string_pretty(&render_json(session, &findings, delta.as_ref())?)
+                .map_err(|error| SentinelError::Internal {
+                    message: format!("failed to serialize JSON report: {error}"),
+                })?
+        }
     };
 
     let path = match &params.output_path {
@@ -149,7 +167,11 @@ fn severity_counts(findings: &[&Finding]) -> BTreeMap<&'static str, usize> {
     counts
 }
 
-fn render_json(session: &SessionStore, findings: &[&Finding]) -> Result<Value, SentinelError> {
+fn render_json(
+    session: &SessionStore,
+    findings: &[&Finding],
+    delta: Option<&FindingDelta>,
+) -> Result<Value, SentinelError> {
     let mut finding_values = Vec::with_capacity(findings.len());
     for finding in findings {
         let mut value = serde_json::to_value(finding).map_err(|error| SentinelError::Internal {
@@ -166,7 +188,7 @@ fn render_json(session: &SessionStore, findings: &[&Finding]) -> Result<Value, S
         *by_category.entry(finding.category.as_str()).or_insert(0) += 1;
     }
 
-    Ok(json!({
+    let mut report = json!({
         "schema_version": SCHEMA_VERSION,
         "session": {
             "id": session.session_id(),
@@ -179,10 +201,20 @@ fn render_json(session: &SessionStore, findings: &[&Finding]) -> Result<Value, S
             "by_category": by_category,
         },
         "findings": finding_values,
-    }))
+    });
+    if let Some(delta) = delta {
+        report["delta"] = serde_json::to_value(delta).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize delta: {error}"),
+        })?;
+    }
+    Ok(report)
 }
 
-fn render_markdown(session: &SessionStore, findings: &[&Finding]) -> String {
+fn render_markdown(
+    session: &SessionStore,
+    findings: &[&Finding],
+    delta: Option<&FindingDelta>,
+) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "# Sentinel Security Assessment Report\n");
     let _ = writeln!(
@@ -196,6 +228,10 @@ fn render_markdown(session: &SessionStore, findings: &[&Finding]) -> String {
     out.push_str("## Executive Summary\n\n| Severity | Count |\n|---|---|\n");
     for (severity, count) in severity_counts(findings) {
         let _ = writeln!(out, "| {severity} | {count} |");
+    }
+
+    if let Some(delta) = delta {
+        render_delta(&mut out, delta);
     }
 
     out.push_str("\n## Scope\n\n");
@@ -266,6 +302,29 @@ fn render_markdown(session: &SessionStore, findings: &[&Finding]) -> String {
         render_finding(&mut out, finding);
     }
     out
+}
+
+fn render_delta(out: &mut String, delta: &FindingDelta) {
+    let (new, fixed, persisting) = delta.counts();
+    out.push_str("\n## Delta Summary\n\n");
+    out.push_str("| Group | Count |\n|---|---|\n");
+    let _ = writeln!(out, "| New regressions | {new} |");
+    let _ = writeln!(out, "| Fixed | {fixed} |");
+    let _ = writeln!(out, "| Persisting | {persisting} |");
+    for (label, items) in [
+        ("New regression", &delta.new_regressions),
+        ("Fixed", &delta.fixed),
+        ("Persisting", &delta.persisting),
+    ] {
+        for item in items {
+            let _ = writeln!(
+                out,
+                "- **{label}:** {} {}",
+                escape_inline(&item.id),
+                escape_inline(&item.title)
+            );
+        }
+    }
 }
 
 fn render_finding(out: &mut String, finding: &Finding) {

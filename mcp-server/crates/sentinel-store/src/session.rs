@@ -36,10 +36,34 @@ impl SessionStore {
     /// (path traversal is rejected) and [`SentinelError::Internal`] on I/O or
     /// parse failures.
     pub fn open(data_dir: impl AsRef<Path>, session_id: &str) -> Result<Self, SentinelError> {
+        let root = data_dir.as_ref().join(session_id);
+        validate_session_id(session_id)?;
+        std::fs::create_dir_all(&root).map_err(|error| io_error(&error))?;
+        Self::from_root(root, session_id)
+    }
+
+    /// Load an existing session without creating or modifying anything.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SentinelError::InvalidInput`] for a malformed session id,
+    /// [`SentinelError::NotFound`] when the session does not exist, and
+    /// [`SentinelError::Internal`] for unreadable or corrupt state.
+    pub fn load_existing(
+        data_dir: impl AsRef<Path>,
+        session_id: &str,
+    ) -> Result<Self, SentinelError> {
         validate_session_id(session_id)?;
         let root = data_dir.as_ref().join(session_id);
-        std::fs::create_dir_all(&root).map_err(|error| io_error(&error))?;
+        if !root.is_dir() {
+            return Err(SentinelError::NotFound {
+                message: format!("session {session_id}"),
+            });
+        }
+        Self::from_root(root, session_id)
+    }
 
+    fn from_root(root: PathBuf, session_id: &str) -> Result<Self, SentinelError> {
         let scope = read_json(&root.join(SCOPE_FILE))?;
         let findings: Vec<Finding> = read_json(&root.join(FINDINGS_FILE))?.unwrap_or_default();
         let next_finding_seq = findings
