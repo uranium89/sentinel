@@ -625,9 +625,7 @@ impl SentinelServer {
                 ));
             }
         };
-        serde_json::to_value(cookies).map_err(|error| SentinelError::Internal {
-            message: format!("failed to serialize cookie analysis: {error}"),
-        })
+        Ok(json!({ "cookies": cookies }))
     }
 
     async fn run_tls_inspect(&self, params: TlsInspectToolParams) -> Result<Value, SentinelError> {

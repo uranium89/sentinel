@@ -8,7 +8,9 @@
   "repository": "https://github.com/uranium89/sentinel",
   "skills": [
     "skills/web-security-assessment",
-    "skills/recon-and-scoping"
+    "skills/recon-and-scoping",
+    "skills/headers-cookies-tls",
+    "skills/report-writing"
   ],
   "mcpServers": {
     "sentinel": {
