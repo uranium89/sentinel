@@ -20,6 +20,8 @@ use sentinel_scope::{Method, ScopeGuard, ScopedHttpClient};
 use sentinel_store::{AuditEntry, FindingFilter, FindingUpdate, NewFinding};
 use sentinel_tools::analyze_cookies::{analyze_cookies_url, analyze_set_cookies};
 use sentinel_tools::analyze_headers::{analyze_header_map, analyze_headers_url};
+use sentinel_tools::analyze_js::{analyze_js_content, analyze_js_url, AnalyzeJsParams};
+use sentinel_tools::check_exposed_files::{check_exposed_files, CheckExposedFilesParams};
 use sentinel_tools::crawl_site::{crawl_site as crawl_site_impl, CrawlParams};
 use sentinel_tools::fingerprint_tech::fingerprint_url;
 use sentinel_tools::http_request::{http_request as http_request_impl, HttpRequestParams};
@@ -331,6 +333,33 @@ impl SentinelServer {
             .map_err(|error| mcp_error(&error))
     }
 
+    /// Probe curated sensitive paths (`.git/HEAD`, `.env`, backups, specs)
+    /// with soft-404 calibration and content validation; secrets are never
+    /// returned raw.
+    #[tool]
+    async fn check_exposed_files(
+        &self,
+        Parameters(params): Parameters<CheckExposedFilesParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_check_exposed_files(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
+    /// Statically review a JavaScript bundle: API endpoints, source maps,
+    /// redacted secrets, and risky DOM sinks.
+    #[tool]
+    async fn analyze_js(
+        &self,
+        Parameters(params): Parameters<AnalyzeJsParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_analyze_js(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
     /// Review response security headers and CORS configuration (fetches the
     /// URL, or analyzes supplied headers).
     #[tool]
@@ -585,6 +614,41 @@ impl SentinelServer {
         )?;
         serde_json::to_value(output).map_err(|error| SentinelError::Internal {
             message: format!("failed to serialize report output: {error}"),
+        })
+    }
+
+    async fn run_check_exposed_files(
+        &self,
+        params: CheckExposedFilesParams,
+    ) -> Result<Value, SentinelError> {
+        let client = self.require_client().await?;
+        let output = check_exposed_files(&client, &self.state.session_id, params).await?;
+        {
+            let session = self.state.session.lock().await;
+            for entry in &output.audit {
+                session.append_audit(entry)?;
+            }
+        }
+        serde_json::to_value(output).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize exposed-files output: {error}"),
+        })
+    }
+
+    async fn run_analyze_js(&self, params: AnalyzeJsParams) -> Result<Value, SentinelError> {
+        let analysis = match (&params.url, &params.content) {
+            (Some(url), None) => {
+                let client = self.require_client().await?;
+                analyze_js_url(&client, url).await?
+            }
+            (None, Some(content)) => analyze_js_content(content),
+            _ => {
+                return Err(SentinelError::invalid_input(
+                    "provide exactly one of `url` or `content`",
+                ));
+            }
+        };
+        serde_json::to_value(analysis).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize JS analysis: {error}"),
         })
     }
 
