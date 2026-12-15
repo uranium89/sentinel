@@ -10,14 +10,17 @@ sentinel-core.workspace = true
 sentinel-scope.workspace = true
 sentinel-store.workspace = true
 scraper = "0.29"
+chrono.workspace = true
+regex.workspace = true
+rustls.workspace = true
+serde_yaml_ng.workspace = true
+tokio-rustls.workspace = true
+tokio.workspace = true
+x509-parser.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 url.workspace = true
-
-[dev-dependencies]
-chrono.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

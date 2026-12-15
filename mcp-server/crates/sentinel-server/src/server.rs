@@ -18,8 +18,12 @@ use sentinel_core::{
 };
 use sentinel_scope::{Method, ScopeGuard, ScopedHttpClient};
 use sentinel_store::{AuditEntry, FindingFilter, FindingUpdate, NewFinding};
+use sentinel_tools::analyze_cookies::{analyze_cookies_url, analyze_set_cookies};
+use sentinel_tools::analyze_headers::{analyze_header_map, analyze_headers_url};
 use sentinel_tools::crawl_site::{crawl_site as crawl_site_impl, CrawlParams};
+use sentinel_tools::fingerprint_tech::fingerprint_url;
 use sentinel_tools::http_request::{http_request as http_request_impl, HttpRequestParams};
+use sentinel_tools::tls_inspect::tls_inspect as tls_inspect_impl;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use url::Url;
@@ -141,6 +145,42 @@ struct HttpRequestToolParams {
     body: Option<String>,
     /// Follow validated redirects (default true).
     follow_redirects: Option<bool>,
+}
+
+/// Input for `analyze_headers`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AnalyzeHeadersToolParams {
+    /// URL to fetch (mutually exclusive with `headers`).
+    url: Option<String>,
+    /// Headers to analyze directly.
+    headers: Option<BTreeMap<String, String>>,
+    /// Expected request origin for reflected-CORS detection.
+    origin: Option<String>,
+}
+
+/// Input for `analyze_cookies`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AnalyzeCookiesToolParams {
+    /// URL to fetch (mutually exclusive with `set_cookie`).
+    url: Option<String>,
+    /// Raw `Set-Cookie` values to analyze directly.
+    set_cookie: Option<Vec<String>>,
+    /// Whether the response was served over HTTPS.
+    https: Option<bool>,
+}
+
+/// Input for `tls_inspect`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TlsInspectToolParams {
+    /// Target URL.
+    url: String,
+}
+
+/// Input for `fingerprint_tech`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct FingerprintToolParams {
+    /// Target URL.
+    url: String,
 }
 
 /// Sentinel MCP server.
@@ -274,6 +314,56 @@ impl SentinelServer {
         Parameters(params): Parameters<CrawlParams>,
     ) -> Result<Json<Value>, ErrorData> {
         self.run_crawl(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
+    /// Review response security headers and CORS configuration (fetches the
+    /// URL, or analyzes supplied headers).
+    #[tool]
+    async fn analyze_headers(
+        &self,
+        Parameters(params): Parameters<AnalyzeHeadersToolParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_analyze_headers(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
+    /// Review `Set-Cookie` attributes without ever returning cookie values.
+    #[tool]
+    async fn analyze_cookies(
+        &self,
+        Parameters(params): Parameters<AnalyzeCookiesToolParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_analyze_cookies(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
+    /// Inspect TLS certificate chain, expiry, protocol version, and cipher.
+    #[tool]
+    async fn tls_inspect(
+        &self,
+        Parameters(params): Parameters<TlsInspectToolParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_tls_inspect(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
+    /// Fingerprint web technologies from response headers, cookies, meta
+    /// generator tags, and script URLs.
+    #[tool]
+    async fn fingerprint_tech(
+        &self,
+        Parameters(params): Parameters<FingerprintToolParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_fingerprint(params)
             .await
             .map(Json)
             .map_err(|error| mcp_error(&error))
@@ -444,6 +534,85 @@ impl SentinelServer {
                 Err(error)
             }
         }
+    }
+
+    async fn run_analyze_headers(
+        &self,
+        params: AnalyzeHeadersToolParams,
+    ) -> Result<Value, SentinelError> {
+        let analysis = match (&params.url, &params.headers) {
+            (Some(url), None) => {
+                let client = self.require_client().await?;
+                analyze_headers_url(&client, url).await?
+            }
+            (None, Some(headers)) => analyze_header_map(headers, params.origin.as_deref()),
+            _ => {
+                return Err(SentinelError::invalid_input(
+                    "provide exactly one of `url` or `headers`",
+                ));
+            }
+        };
+        serde_json::to_value(analysis).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize header analysis: {error}"),
+        })
+    }
+
+    async fn run_analyze_cookies(
+        &self,
+        params: AnalyzeCookiesToolParams,
+    ) -> Result<Value, SentinelError> {
+        let cookies = match (&params.url, &params.set_cookie) {
+            (Some(url), None) => {
+                let client = self.require_client().await?;
+                analyze_cookies_url(&client, url).await?
+            }
+            (None, Some(values)) => analyze_set_cookies(values, params.https.unwrap_or(false)),
+            _ => {
+                return Err(SentinelError::invalid_input(
+                    "provide exactly one of `url` or `set_cookie`",
+                ));
+            }
+        };
+        serde_json::to_value(cookies).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize cookie analysis: {error}"),
+        })
+    }
+
+    async fn run_tls_inspect(&self, params: TlsInspectToolParams) -> Result<Value, SentinelError> {
+        let client = self.require_client().await?;
+        let result = tls_inspect_impl(&client, &params.url).await;
+        let session = self.state.session.lock().await;
+        match &result {
+            Ok(_) => {
+                session.append_audit(&AuditEntry::allowed(
+                    &self.state.session_id,
+                    "tls_inspect",
+                    "TLS",
+                    &params.url,
+                ))?;
+            }
+            Err(error) => {
+                session.append_audit(&AuditEntry::blocked(
+                    &self.state.session_id,
+                    "tls_inspect",
+                    "TLS",
+                    &params.url,
+                    error.to_string(),
+                ))?;
+            }
+        }
+        let inspection = result?;
+        serde_json::to_value(inspection).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize TLS inspection: {error}"),
+        })
+    }
+
+    async fn run_fingerprint(&self, params: FingerprintToolParams) -> Result<Value, SentinelError> {
+        let client = self.require_client().await?;
+        let output = fingerprint_url(&client, &params.url).await?;
+        serde_json::to_value(output).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize fingerprint output: {error}"),
+        })
     }
 
     async fn update_finding(&self, params: FindingUpdateParams) -> Result<Value, SentinelError> {
