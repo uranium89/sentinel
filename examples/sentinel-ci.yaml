@@ -1,0 +1,31 @@
+# Example Sentinel CI configuration. Copy to the repository root as
+# sentinel-ci.yaml and only point it at systems you are authorized to test.
+start_url: https://staging.example.com/
+data_dir: .sentinel
+session_id: ci
+scope:
+  allowed_hosts:
+    - staging.example.com
+    - "*.staging.example.com"
+  allowed_paths:
+    - /
+  excluded_paths:
+    - /logout
+    - /admin/delete
+  rate_limit_rps: 5.0
+  max_concurrency: 4
+  request_budget: 200
+  allow_destructive_methods: false
+  allow_loopback_for_local_benchmark: false
+  attestation:
+    declared_by: CI pipeline
+    basis: written_permission
+    reference: TICKET-123
+    attested_at: 2026-06-01T00:00:00Z
+crawl:
+  max_depth: 2
+  max_pages: 50
+checks:
+  exposed_files: true
+  fingerprint: true
+  tls: true

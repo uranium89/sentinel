@@ -1,0 +1,31 @@
+# Example GitHub Actions workflow running Sentinel CI and uploading SARIF.
+# Pin action versions by SHA in production; tags are shown for readability.
+name: Sentinel CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  sentinel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build sentinel-server
+        run: cargo build --release --manifest-path mcp-server/Cargo.toml -p sentinel-server
+      - name: Run Sentinel CI
+        run: |
+          ./mcp-server/target/release/sentinel-server ci \
+            --config sentinel-ci.yaml \
+            --fail-on high \
+            --format sarif \
+            --out sentinel.sarif
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: sentinel.sarif
