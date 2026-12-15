@@ -95,4 +95,5 @@ tests/benchmarks/           Juice Shop / DVWA benchmark harness
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE), [TERMS_OF_USE.md](TERMS_OF_USE.md), and
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
