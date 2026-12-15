@@ -5,21 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-/// Tools registered in `SentinelServer` (keep in sync with `server.rs`).
-const REGISTERED_TOOLS: &[&str] = &[
-    "scope_define",
-    "scope_check",
-    "finding_create",
-    "finding_update",
-    "finding_list",
-    "http_request",
-    "crawl_site",
-    "analyze_headers",
-    "analyze_cookies",
-    "tls_inspect",
-    "fingerprint_tech",
-    "report_generate",
-];
+use sentinel_server::server::TOOL_NAMES as REGISTERED_TOOLS;
 
 /// Prefixes reserved for MCP tools, used to spot tool references in prose.
 const TOOL_PREFIXES: &[&str] = &[

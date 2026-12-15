@@ -77,27 +77,11 @@ async fn tools_list_exposes_core_tools_with_object_schemas() {
         .iter()
         .map(|tool| tool.name.to_string())
         .collect();
-    for expected in [
-        "scope_define",
-        "scope_check",
-        "finding_create",
-        "finding_update",
-        "finding_list",
-        "http_request",
-        "crawl_site",
-        "analyze_headers",
-        "analyze_cookies",
-        "tls_inspect",
-        "fingerprint_tech",
-        "report_generate",
-        "check_exposed_files",
-        "analyze_js",
-        "scan_dependencies",
-        "run_scanner",
-        "browser_session",
-    ] {
+    for expected in sentinel_server::server::TOOL_NAMES {
+        let expected = *expected;
+
         assert!(
-            names.contains(&expected.to_string()),
+            names.iter().any(|name| name == expected),
             "missing {expected}: {names:?}"
         );
     }
