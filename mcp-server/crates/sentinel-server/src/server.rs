@@ -1,0 +1,441 @@
+//! MCP tool surface for Sentinel.
+//!
+//! Network tools fail closed until `scope_define` has installed a
+//! [`sentinel_scope::ScopedHttpClient`] (INV-1).
+
+use std::sync::Arc;
+
+use chrono::Utc;
+use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{ErrorCode, Implementation, ServerCapabilities, ServerConfig};
+use rmcp::{tool, tool_handler, tool_router, ErrorData, Json, ServerHandler};
+use schemars::JsonSchema;
+use sentinel_core::{
+    AuthorizationAttestation, AuthorizationBasis, Confidence, Evidence, FindingStatus, HostPattern,
+    ScopePolicy, SentinelError, Severity,
+};
+use sentinel_scope::{Method, ScopeGuard, ScopedHttpClient};
+use sentinel_store::{FindingFilter, FindingUpdate, NewFinding};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use url::Url;
+
+use crate::state::AppState;
+
+/// Default per-host rate limit when the caller does not supply one.
+const DEFAULT_RATE_LIMIT_RPS: f64 = 5.0;
+/// Default concurrency cap.
+const DEFAULT_MAX_CONCURRENCY: usize = 8;
+/// Default session request budget.
+const DEFAULT_REQUEST_BUDGET: u64 = 500;
+
+/// Input for `scope_define`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ScopeDefineParams {
+    /// Hosts that may be contacted (exact, or `*.example.com`).
+    allowed_hosts: Vec<String>,
+    /// Path prefixes that may be requested (empty means all paths).
+    allowed_paths: Option<Vec<String>>,
+    /// Path prefixes that must never be requested.
+    excluded_paths: Option<Vec<String>>,
+    /// Per-host requests per second (default 5).
+    rate_limit_rps: Option<f64>,
+    /// Maximum concurrent requests (default 8).
+    max_concurrency: Option<usize>,
+    /// Total requests allowed in this session (default 500).
+    request_budget: Option<u64>,
+    /// Enable POST/PUT/PATCH (authenticated testing only).
+    allow_destructive_methods: Option<bool>,
+    /// Loopback override for isolated local benchmarks only.
+    allow_loopback_for_local_benchmark: Option<bool>,
+    /// Who attests that testing is authorized.
+    declared_by: String,
+    /// `owner`, `written_permission`, or `bug_bounty_program`.
+    basis: String,
+    /// Optional authorization reference (ticket, bounty URL).
+    reference: Option<String>,
+}
+
+/// Input for `scope_check`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ScopeCheckParams {
+    /// Candidate URL.
+    url: String,
+    /// HTTP method (default GET).
+    method: Option<String>,
+}
+
+/// Input for `finding_create`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct FindingCreateParams {
+    /// Short title.
+    title: String,
+    /// OWASP category.
+    category: String,
+    /// CWE id, for example `CWE-79`.
+    cwe: Option<String>,
+    /// `info`, `low`, `medium`, `high`, or `critical`.
+    severity: String,
+    /// `low`, `medium`, or `high`.
+    confidence: Option<String>,
+    /// Affected URLs.
+    affected: Vec<String>,
+    /// Evidence objects (same shape as the Finding schema).
+    evidence: Option<Vec<Value>>,
+    /// What was observed.
+    description: String,
+    /// Why it matters.
+    impact: String,
+    /// Suggested fix.
+    remediation: String,
+    /// External references.
+    references: Option<Vec<String>>,
+}
+
+/// Input for `finding_update`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct FindingUpdateParams {
+    /// Finding id, for example `F-0001`.
+    id: String,
+    /// New status (`draft`, `verified`, `false_positive`, `accepted_risk`, `fixed`).
+    status: Option<String>,
+    /// New severity.
+    severity: Option<String>,
+    /// New confidence.
+    confidence: Option<String>,
+    /// Replacement description.
+    description: Option<String>,
+    /// Evidence objects to append.
+    add_evidence: Option<Vec<Value>>,
+}
+
+/// Input for `finding_list`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct FindingListParams {
+    /// Exact severity.
+    severity: Option<String>,
+    /// Minimum severity (inclusive).
+    min_severity: Option<String>,
+    /// Exact status.
+    status: Option<String>,
+    /// Category substring.
+    category: Option<String>,
+}
+
+/// Sentinel MCP server.
+#[derive(Clone)]
+pub struct SentinelServer {
+    state: Arc<AppState>,
+    tool_router: ToolRouter<Self>,
+}
+
+impl SentinelServer {
+    /// Build the server around shared state.
+    #[must_use]
+    pub fn new(state: Arc<AppState>) -> Self {
+        Self {
+            state,
+            tool_router: Self::tool_router(),
+        }
+    }
+}
+
+#[tool_router]
+impl SentinelServer {
+    /// Define the attested assessment scope. Must be called before any
+    /// network tool; installs the scope guard and scoped HTTP client.
+    #[tool]
+    async fn scope_define(
+        &self,
+        Parameters(params): Parameters<ScopeDefineParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.define_scope(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
+    /// Check whether a URL and method are inside the attested scope. Runs DNS
+    /// validation but makes no HTTP request.
+    #[tool]
+    async fn scope_check(
+        &self,
+        Parameters(params): Parameters<ScopeCheckParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        let Some(client) = self.state.http_client().await else {
+            return Err(mcp_error(&SentinelError::ScopeViolation {
+                message: "scope_define must be called before scoped tools".to_owned(),
+            }));
+        };
+        let url = Url::parse(&params.url).map_err(|error| {
+            mcp_error(&SentinelError::invalid_input(format!(
+                "invalid URL: {error}"
+            )))
+        })?;
+        let method = parse_method(params.method.as_deref()).map_err(|error| mcp_error(&error))?;
+        let value = match client.guard().check_url(&url, &method).await {
+            Ok(target) => json!({
+                "allowed": true,
+                "url": target.url.to_string(),
+                "resolved": target
+                    .resolved_addrs
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>(),
+            }),
+            Err(error) => json!({
+                "allowed": false,
+                "code": error.code(),
+                "reason": error.to_string(),
+            }),
+        };
+        Ok(Json(value))
+    }
+
+    /// Create a finding in the active session. Deduplicates by fingerprint and
+    /// merges affected URLs and evidence into an existing active finding.
+    #[tool]
+    async fn finding_create(
+        &self,
+        Parameters(params): Parameters<FindingCreateParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.create_finding(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
+    /// Update a finding's status, severity, confidence, description, or append
+    /// evidence.
+    #[tool]
+    async fn finding_update(
+        &self,
+        Parameters(params): Parameters<FindingUpdateParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.update_finding(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
+    /// List findings in the active session, optionally filtered by severity,
+    /// status, or category.
+    #[tool]
+    async fn finding_list(
+        &self,
+        Parameters(params): Parameters<FindingListParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.list_findings(&params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
+    async fn define_scope(&self, params: ScopeDefineParams) -> Result<Value, SentinelError> {
+        let allowed_hosts = params
+            .allowed_hosts
+            .iter()
+            .map(|host| HostPattern::new(host.clone()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let policy = ScopePolicy {
+            allowed_hosts,
+            allowed_paths: params.allowed_paths.unwrap_or_default(),
+            excluded_paths: params.excluded_paths.unwrap_or_default(),
+            rate_limit_rps: params.rate_limit_rps.unwrap_or(DEFAULT_RATE_LIMIT_RPS),
+            max_concurrency: params.max_concurrency.unwrap_or(DEFAULT_MAX_CONCURRENCY),
+            request_budget: params.request_budget.unwrap_or(DEFAULT_REQUEST_BUDGET),
+            allow_destructive_methods: params.allow_destructive_methods.unwrap_or(false),
+            allow_loopback_for_local_benchmark: params
+                .allow_loopback_for_local_benchmark
+                .unwrap_or(false),
+            attestation: AuthorizationAttestation {
+                declared_by: params.declared_by,
+                basis: parse_basis(&params.basis)?,
+                reference: params.reference,
+                attested_at: Utc::now(),
+            },
+        };
+        policy.validate()?;
+        let guard = Arc::new(ScopeGuard::new(policy.clone())?);
+        let client = Arc::new(ScopedHttpClient::new(guard));
+        {
+            let mut session = self.state.session.lock().await;
+            session.set_scope(policy.clone())?;
+        }
+        *self.state.http.write().await = Some(client);
+        Ok(json!({
+            "configured": true,
+            "allowed_hosts": policy.allowed_hosts.iter().map(HostPattern::as_str).collect::<Vec<_>>(),
+            "rate_limit_rps": policy.rate_limit_rps,
+            "max_concurrency": policy.max_concurrency,
+            "request_budget": policy.request_budget,
+            "allow_destructive_methods": policy.allow_destructive_methods,
+        }))
+    }
+
+    async fn create_finding(&self, params: FindingCreateParams) -> Result<Value, SentinelError> {
+        let mut input = NewFinding::new(
+            params.title,
+            params.category,
+            parse_severity(&params.severity)?,
+        );
+        input.cwe = params.cwe;
+        if let Some(confidence) = params.confidence {
+            input.confidence = parse_confidence(&confidence)?;
+        }
+        input.affected = params
+            .affected
+            .iter()
+            .map(|raw| {
+                Url::parse(raw).map_err(|error| {
+                    SentinelError::invalid_input(format!("invalid affected URL {raw:?}: {error}"))
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        input.evidence = parse_evidence(params.evidence)?;
+        input.description = params.description;
+        input.impact = params.impact;
+        input.remediation = params.remediation;
+        input.references = params.references.unwrap_or_default();
+        let finding = self.state.session.lock().await.create_finding(input)?;
+        serde_json::to_value(finding).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize finding: {error}"),
+        })
+    }
+
+    async fn update_finding(&self, params: FindingUpdateParams) -> Result<Value, SentinelError> {
+        let update = FindingUpdate {
+            status: params.status.as_deref().map(parse_status).transpose()?,
+            severity: params.severity.as_deref().map(parse_severity).transpose()?,
+            confidence: params
+                .confidence
+                .as_deref()
+                .map(parse_confidence)
+                .transpose()?,
+            add_evidence: parse_evidence(params.add_evidence)?,
+            description: params.description,
+        };
+        let finding = self
+            .state
+            .session
+            .lock()
+            .await
+            .update_finding(&params.id, update)?;
+        serde_json::to_value(finding).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize finding: {error}"),
+        })
+    }
+
+    async fn list_findings(&self, params: &FindingListParams) -> Result<Value, SentinelError> {
+        let filter = FindingFilter {
+            severity: params.severity.as_deref().map(parse_severity).transpose()?,
+            min_severity: params
+                .min_severity
+                .as_deref()
+                .map(parse_severity)
+                .transpose()?,
+            status: params.status.as_deref().map(parse_status).transpose()?,
+            category: params.category.clone(),
+        };
+        let session = self.state.session.lock().await;
+        let findings = session.list_findings(&filter);
+        Ok(json!({
+            "count": findings.len(),
+            "findings": findings,
+        }))
+    }
+}
+
+#[allow(clippy::unused_async_trait_impl)]
+#[tool_handler(router = self.tool_router)]
+impl ServerHandler for SentinelServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("sentinel", env!("CARGO_PKG_VERSION")))
+            .with_instructions(
+                "Sentinel provides scoped web security assessment tools. Call scope_define \
+                 with an authorization attestation before any network tool.",
+            )
+    }
+}
+
+fn mcp_error(error: &SentinelError) -> ErrorData {
+    let code = match error {
+        SentinelError::ScopeViolation { .. } | SentinelError::SsrfBlocked { .. } => {
+            ErrorCode::INVALID_REQUEST
+        }
+        SentinelError::InvalidInput { .. } => ErrorCode::INVALID_PARAMS,
+        SentinelError::NotFound { .. } => ErrorCode::RESOURCE_NOT_FOUND,
+        _ => ErrorCode::INTERNAL_ERROR,
+    };
+    ErrorData::new(code, error.to_string(), Some(error.to_mcp_error()))
+}
+
+fn parse_method(value: Option<&str>) -> Result<Method, SentinelError> {
+    match value {
+        None => Ok(Method::GET),
+        Some(raw) => Method::from_bytes(raw.to_ascii_uppercase().as_bytes()).map_err(|error| {
+            SentinelError::invalid_input(format!("invalid method {raw:?}: {error}"))
+        }),
+    }
+}
+
+fn parse_severity(value: &str) -> Result<Severity, SentinelError> {
+    match value.to_ascii_lowercase().as_str() {
+        "info" => Ok(Severity::Info),
+        "low" => Ok(Severity::Low),
+        "medium" => Ok(Severity::Medium),
+        "high" => Ok(Severity::High),
+        "critical" => Ok(Severity::Critical),
+        other => Err(SentinelError::invalid_input(format!(
+            "unknown severity {other:?}"
+        ))),
+    }
+}
+
+fn parse_confidence(value: &str) -> Result<Confidence, SentinelError> {
+    match value.to_ascii_lowercase().as_str() {
+        "low" => Ok(Confidence::Low),
+        "medium" => Ok(Confidence::Medium),
+        "high" => Ok(Confidence::High),
+        other => Err(SentinelError::invalid_input(format!(
+            "unknown confidence {other:?}"
+        ))),
+    }
+}
+
+fn parse_status(value: &str) -> Result<FindingStatus, SentinelError> {
+    match value.to_ascii_lowercase().as_str() {
+        "draft" => Ok(FindingStatus::Draft),
+        "verified" => Ok(FindingStatus::Verified),
+        "false_positive" => Ok(FindingStatus::FalsePositive),
+        "accepted_risk" => Ok(FindingStatus::AcceptedRisk),
+        "fixed" => Ok(FindingStatus::Fixed),
+        other => Err(SentinelError::invalid_input(format!(
+            "unknown finding status {other:?}"
+        ))),
+    }
+}
+
+fn parse_basis(value: &str) -> Result<AuthorizationBasis, SentinelError> {
+    match value.to_ascii_lowercase().as_str() {
+        "owner" => Ok(AuthorizationBasis::Owner),
+        "written_permission" => Ok(AuthorizationBasis::WrittenPermission),
+        "bug_bounty_program" => Ok(AuthorizationBasis::BugBountyProgram),
+        other => Err(SentinelError::invalid_input(format!(
+            "unknown authorization basis {other:?}"
+        ))),
+    }
+}
+
+fn parse_evidence(values: Option<Vec<Value>>) -> Result<Vec<Evidence>, SentinelError> {
+    values
+        .unwrap_or_default()
+        .into_iter()
+        .map(|value| {
+            serde_json::from_value(value)
+                .map_err(|error| SentinelError::invalid_input(format!("invalid evidence: {error}")))
+        })
+        .collect()
+}
