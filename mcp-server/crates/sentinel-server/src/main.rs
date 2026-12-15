@@ -1,18 +1,19 @@
 //! Sentinel MCP server entrypoint.
 //!
-//! Transports: `stdio` (default) and Streamable HTTP (opt-in, loopback bind by
-//! default; non-loopback requires explicit opt-in plus a bearer token).
+//! Default: serve MCP over `stdio` or Streamable HTTP. The `ci` subcommand runs
+//! a non-interactive passive assessment with severity-threshold exit codes.
 #![forbid(unsafe_code)]
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use clap::{Parser, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
 };
 use rmcp::ServiceExt;
+use sentinel_server::ci::{parse_format, parse_severity, run_ci, CiOptions};
 use sentinel_server::{AppState, SentinelServer};
 use sentinel_store::SessionStore;
 use tracing_subscriber::EnvFilter;
@@ -29,7 +30,21 @@ enum Transport {
     version,
     about = "Scoped security-assessment MCP server for Sentinel"
 )]
-struct Args {
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+    #[command(flatten)]
+    serve: ServeArgs,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Run a non-interactive CI assessment and exit 0/2 (1 on error).
+    Ci(CiArgs),
+}
+
+#[derive(Debug, Args)]
+struct ServeArgs {
     /// Transport to serve.
     #[arg(long, value_enum, default_value_t = Transport::Stdio)]
     transport: Transport,
@@ -50,25 +65,87 @@ struct Args {
     auth_token: Option<String>,
 }
 
+#[derive(Debug, Args)]
+struct CiArgs {
+    /// Path to `sentinel-ci.yaml`.
+    #[arg(long)]
+    config: PathBuf,
+    /// Fail when a finding reaches this severity.
+    #[arg(long, default_value = "high")]
+    fail_on: String,
+    /// Report format: sarif, json, markdown, or html.
+    #[arg(long, default_value = "sarif")]
+    format: String,
+    /// Report output path (inside the workspace or session directory).
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Override the session data directory.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+    /// Override the session id.
+    #[arg(long)]
+    session: Option<String>,
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(EnvFilter::from_default_env())
         .init();
-    let args = Args::parse();
-    let data_dir = args
-        .data_dir
-        .clone()
-        .unwrap_or_else(SessionStore::default_data_dir);
-    let session = SessionStore::open(&data_dir, &args.session)?;
-    let state = Arc::new(AppState::new(session));
+    let cli = Cli::parse();
 
-    match args.transport {
-        Transport::Stdio => serve_stdio(state).await?,
-        Transport::Http => serve_http(state, &args).await?,
+    match cli.command {
+        Some(Command::Ci(args)) => run_ci_command(args).await,
+        None => {
+            let data_dir = cli
+                .serve
+                .data_dir
+                .clone()
+                .unwrap_or_else(SessionStore::default_data_dir);
+            let session = SessionStore::open(&data_dir, &cli.serve.session)?;
+            let state = Arc::new(AppState::new(session));
+            match cli.serve.transport {
+                Transport::Stdio => serve_stdio(state).await?,
+                Transport::Http => serve_http(state, &cli.serve).await?,
+            }
+            Ok(())
+        }
     }
-    Ok(())
+}
+
+async fn run_ci_command(args: CiArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let fail_on = parse_severity(&args.fail_on)?;
+    let format = parse_format(&args.format)?;
+    let options = CiOptions {
+        config_path: args.config,
+        fail_on,
+        format,
+        out: args.out,
+        data_dir: args.data_dir,
+        session_id: args.session,
+    };
+    match run_ci(options).await {
+        Ok(report) => {
+            if let Some(path) = &report.report_path {
+                eprintln!("sentinel: report written to {path}");
+            } else {
+                print!("{}", report.report);
+            }
+            for warning in &report.warnings {
+                eprintln!("sentinel: warning: {warning}");
+            }
+            eprintln!(
+                "sentinel: {} findings, {} at/above threshold, exit {}",
+                report.findings, report.failing_findings, report.exit_code
+            );
+            std::process::exit(i32::from(report.exit_code));
+        }
+        Err(error) => {
+            eprintln!("sentinel: CI failed: {error}");
+            std::process::exit(i32::from(sentinel_server::ci::EXIT_ERROR));
+        }
+    }
 }
 
 async fn serve_stdio(state: Arc<AppState>) -> Result<(), Box<dyn std::error::Error>> {
@@ -80,7 +157,10 @@ async fn serve_stdio(state: Arc<AppState>) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
-async fn serve_http(state: Arc<AppState>, args: &Args) -> Result<(), Box<dyn std::error::Error>> {
+async fn serve_http(
+    state: Arc<AppState>,
+    args: &ServeArgs,
+) -> Result<(), Box<dyn std::error::Error>> {
     let auth_token = if args.bind.ip().is_loopback() {
         None
     } else {
