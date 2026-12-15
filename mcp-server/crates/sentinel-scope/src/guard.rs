@@ -73,6 +73,33 @@ impl TokenBucket {
     }
 }
 
+/// Validate every resolved address against the SSRF blocklist.
+///
+/// All addresses are checked, not just the first: this is what defeats DNS
+/// rebinding where one answer is public and a later one is private.
+///
+/// # Errors
+///
+/// Returns [`SentinelError::SsrfBlocked`] when any address is blocked.
+/// Loopback is tolerated only when `allow_loopback` is set (isolated local
+/// benchmarks).
+pub fn validate_resolved_addrs(
+    allow_loopback: bool,
+    host: &str,
+    addrs: &[SocketAddr],
+) -> Result<(), SentinelError> {
+    for addr in addrs {
+        let loopback_override = allow_loopback && addr.ip().is_loopback();
+        if is_blocked_ip(addr.ip()) && !loopback_override {
+            let ip = addr.ip();
+            return Err(SentinelError::SsrfBlocked {
+                message: format!("{host} resolved to blocked address {ip}"),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Enforces a [`ScopePolicy`] on every request.
 pub struct ScopeGuard {
     policy: ScopePolicy,
@@ -206,17 +233,11 @@ impl ScopeGuard {
             });
         }
 
-        for addr in &addrs {
-            let loopback_override =
-                self.policy.allow_loopback_for_local_benchmark && addr.ip().is_loopback();
-            if is_blocked_ip(addr.ip()) && !loopback_override {
-                let host = url.host_str().unwrap_or("?");
-                let ip = addr.ip();
-                return Err(SentinelError::SsrfBlocked {
-                    message: format!("{host} resolved to blocked address {ip}"),
-                });
-            }
-        }
+        validate_resolved_addrs(
+            self.policy.allow_loopback_for_local_benchmark,
+            url.host_str().unwrap_or("?"),
+            &addrs,
+        )?;
 
         Ok(ValidatedTarget {
             url: url.clone(),
