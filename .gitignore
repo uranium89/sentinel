@@ -1,3 +1,5 @@
 PDR Web Security Skills & MCP Package for AI Agents.md
 target/
 **/*.rs.bk
+tests/benchmarks/results/*
+!tests/benchmarks/results/.gitkeep
