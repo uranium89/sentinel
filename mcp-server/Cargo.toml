@@ -1,0 +1,50 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sentinel-core",
+    "crates/sentinel-scope",
+    "crates/sentinel-store",
+    "crates/sentinel-tools",
+    "crates/sentinel-server",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT"
+repository = "https://github.com/uranium89/sentinel"
+authors = ["Sentinel contributors"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.cargo]
+unused_workspace_dependencies = "allow"
+unused_workspace_package_fields = "allow"
+
+[workspace.lints.clippy]
+all = "warn"
+pedantic = "warn"
+
+[workspace.dependencies]
+# Internal crates
+sentinel-core = { path = "crates/sentinel-core" }
+sentinel-scope = { path = "crates/sentinel-scope" }
+sentinel-store = { path = "crates/sentinel-store" }
+sentinel-tools = { path = "crates/sentinel-tools" }
+
+# External crates (pinned centrally; members opt in as needed)
+rmcp = "3.14.0"
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "io-std", "net", "signal", "time"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-tls", "http2", "charset"] }
+url = "2.5"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+zeroize = { version = "1.9", features = ["derive"] }
+clap = { version = "4.6", features = ["derive"] }

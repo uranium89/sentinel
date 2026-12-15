@@ -1,0 +1,17 @@
+{
+  "name": "sentinel",
+  "version": "0.1.0",
+  "description": "Security skills and MCP tools for AI agents: scoped, passive-first web security assessment.",
+  "license": "MIT",
+  "author": "Sentinel contributors",
+  "homepage": "https://github.com/uranium89/sentinel",
+  "repository": "https://github.com/uranium89/sentinel",
+  "skills": "skills",
+  "mcpServers": {
+    "sentinel": {
+      "command": "sentinel-server",
+      "args": [],
+      "transport": "stdio"
+    }
+  }
+}
