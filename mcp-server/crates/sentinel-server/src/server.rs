@@ -21,11 +21,15 @@ use sentinel_store::{AuditEntry, FindingFilter, FindingUpdate, NewFinding};
 use sentinel_tools::analyze_cookies::{analyze_cookies_url, analyze_set_cookies};
 use sentinel_tools::analyze_headers::{analyze_header_map, analyze_headers_url};
 use sentinel_tools::analyze_js::{analyze_js_content, analyze_js_url, AnalyzeJsParams};
+use sentinel_tools::auth_profile::{
+    auth_profile_clear, auth_profile_set, AuthProfileClearParams, AuthProfileSetParams,
+};
 use sentinel_tools::browser_session::{artifacts_dir, BrowserSession, BrowserSessionParams};
 use sentinel_tools::check_exposed_files::{check_exposed_files, CheckExposedFilesParams};
 use sentinel_tools::crawl_site::{crawl_site as crawl_site_impl, CrawlParams};
 use sentinel_tools::fingerprint_tech::fingerprint_url;
 use sentinel_tools::http_request::{http_request as http_request_impl, HttpRequestParams};
+use sentinel_tools::ingest_api_schema::{ingest_api_schema, IngestApiSchemaParams};
 use sentinel_tools::report_generate::{generate_report, ReportFormat, ReportParams};
 use sentinel_tools::run_scanner::{run_scanner as run_scanner_impl, RunScannerParams};
 use sentinel_tools::scan_dependencies::{scan_dependencies, ScanDependenciesParams};
@@ -57,6 +61,9 @@ pub const TOOL_NAMES: &[&str] = &[
     "run_scanner",
     "browser_session",
     "probe_reflection",
+    "auth_profile_set",
+    "auth_profile_clear",
+    "ingest_api_schema",
 ];
 
 /// Default per-host rate limit when the caller does not supply one.
@@ -446,6 +453,44 @@ impl SentinelServer {
             .map_err(|error| mcp_error(&error))
     }
 
+    /// Store a named auth profile in session memory. Returns header/cookie
+    /// names only, never values.
+    #[tool]
+    async fn auth_profile_set(
+        &self,
+        Parameters(params): Parameters<AuthProfileSetParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_auth_profile_set(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
+    /// Remove an auth profile from session memory.
+    #[tool]
+    async fn auth_profile_clear(
+        &self,
+        Parameters(params): Parameters<AuthProfileClearParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_auth_profile_clear(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
+    /// Parse `OpenAPI` 3.x or `GraphQL` schemas into a normalized route
+    /// inventory.
+    #[tool]
+    async fn ingest_api_schema(
+        &self,
+        Parameters(params): Parameters<IngestApiSchemaParams>,
+    ) -> Result<Json<Value>, ErrorData> {
+        self.run_ingest_api_schema(params)
+            .await
+            .map(Json)
+            .map_err(|error| mcp_error(&error))
+    }
+
     /// Send harmless alphanumeric canaries into query/form/JSON parameters and
     /// classify reflection contexts and encoding (never exploit payloads).
     #[tool]
@@ -628,6 +673,47 @@ impl SentinelServer {
             .ok_or_else(|| SentinelError::ScopeViolation {
                 message: "scope_define must be called before network tools".to_owned(),
             })
+    }
+
+    async fn run_auth_profile_set(
+        &self,
+        params: AuthProfileSetParams,
+    ) -> Result<Value, SentinelError> {
+        let summary = {
+            let mut auth = self.state.auth.lock().await;
+            auth_profile_set(&mut auth, params)?
+        };
+        serde_json::to_value(summary).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize auth summary: {error}"),
+        })
+    }
+
+    async fn run_auth_profile_clear(
+        &self,
+        params: AuthProfileClearParams,
+    ) -> Result<Value, SentinelError> {
+        let output = {
+            let mut auth = self.state.auth.lock().await;
+            auth_profile_clear(&mut auth, &params.profile)
+        };
+        serde_json::to_value(output).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize auth output: {error}"),
+        })
+    }
+
+    async fn run_ingest_api_schema(
+        &self,
+        params: IngestApiSchemaParams,
+    ) -> Result<Value, SentinelError> {
+        let client = if params.url.is_some() {
+            Some(self.require_client().await?)
+        } else {
+            None
+        };
+        let inventory = ingest_api_schema(client.as_deref(), params).await?;
+        serde_json::to_value(inventory).map_err(|error| SentinelError::Internal {
+            message: format!("failed to serialize API inventory: {error}"),
+        })
     }
 
     async fn run_probe_reflection(
