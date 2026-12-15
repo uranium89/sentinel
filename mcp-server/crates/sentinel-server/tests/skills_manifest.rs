@@ -99,3 +99,36 @@ fn skills_only_reference_registered_tools() {
         }
     }
 }
+
+/// PDR Section 6 defines exactly these ten methodology skills.
+const PDR_SKILLS: &[&str] = &[
+    "web-security-assessment",
+    "recon-and-scoping",
+    "headers-cookies-tls",
+    "report-writing",
+    "dependency-and-supply-chain",
+    "injection-and-xss-review",
+    "api-security-review",
+    "auth-and-session-review",
+    "access-control-review",
+    "triage-and-verification",
+];
+
+#[test]
+fn all_ten_pdr_skills_are_registered() {
+    let root = repo_root();
+    let manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("plugin.json")).unwrap()).unwrap();
+    let registered: Vec<&str> = manifest["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|skill| skill.as_str().unwrap())
+        .collect();
+    for skill in PDR_SKILLS {
+        let path = format!("skills/{skill}");
+        assert!(registered.contains(&path.as_str()), "missing skill {path}");
+        assert!(root.join(&path).join("SKILL.md").exists());
+    }
+    assert_eq!(registered.len(), PDR_SKILLS.len());
+}

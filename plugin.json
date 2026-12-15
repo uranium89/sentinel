@@ -15,7 +15,8 @@
     "skills/injection-and-xss-review",
     "skills/api-security-review",
     "skills/auth-and-session-review",
-    "skills/access-control-review"
+    "skills/access-control-review",
+    "skills/triage-and-verification"
   ],
   "mcpServers": {
     "sentinel": {
