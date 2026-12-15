@@ -104,3 +104,5 @@ User attestation
 - [ADR 0002: Target clients and transports](adr/0002-target-clients-and-transports.md)
 - [ADR 0003: v1 active-probing boundaries](adr/0003-v1-active-probing-boundaries.md)
 - [ADR 0004: Vulnerability data sources](adr/0004-vulnerability-data-sources.md)
+- [Threat model](threat-model.md)
+- [Safety invariants](safety-invariants.md)
