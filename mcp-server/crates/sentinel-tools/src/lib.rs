@@ -15,12 +15,14 @@ pub mod browser_session;
 pub mod check_exposed_files;
 pub mod crawl_site;
 pub mod fingerprint_tech;
+pub mod html_report;
 pub mod http_request;
 pub mod ingest_api_schema;
 pub mod probe_reflection;
 pub mod redact;
 pub mod report_generate;
 pub mod run_scanner;
+pub mod sarif;
 pub mod scan_dependencies;
 pub mod tls_inspect;
 

@@ -27,6 +27,7 @@ serde_json.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+jsonschema = "0.66"
 tempfile = "3"
 
 [lints]
