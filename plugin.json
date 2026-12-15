@@ -10,7 +10,8 @@
     "skills/web-security-assessment",
     "skills/recon-and-scoping",
     "skills/headers-cookies-tls",
-    "skills/report-writing"
+    "skills/report-writing",
+    "skills/dependency-and-supply-chain"
   ],
   "mcpServers": {
     "sentinel": {

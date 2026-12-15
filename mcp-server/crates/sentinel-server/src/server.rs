@@ -36,6 +36,28 @@ use url::Url;
 
 use crate::state::AppState;
 
+/// Tool names exposed by this server (kept in sync with the `#[tool]`
+/// methods below).
+pub const TOOL_NAMES: &[&str] = &[
+    "scope_define",
+    "scope_check",
+    "finding_create",
+    "finding_update",
+    "finding_list",
+    "http_request",
+    "crawl_site",
+    "analyze_headers",
+    "analyze_cookies",
+    "tls_inspect",
+    "fingerprint_tech",
+    "report_generate",
+    "check_exposed_files",
+    "analyze_js",
+    "scan_dependencies",
+    "run_scanner",
+    "browser_session",
+];
+
 /// Default per-host rate limit when the caller does not supply one.
 const DEFAULT_RATE_LIMIT_RPS: f64 = 5.0;
 /// Default concurrency cap.
